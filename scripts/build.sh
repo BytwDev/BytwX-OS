@@ -73,17 +73,19 @@ log "Checksum khớp: $ACTUAL"
 
 # ---------- 4. Giải nén ISO ----------
 log "Giải nén ISO vào $ISO_DIR ..."
-rm -rf "$ISO_DIR"; mkdir -p "$ISO_DIR"
+# sudo: nếu còn rác từ lần chạy trước (file/dir gốc ISO là read-only) thì user thường không xóa được
+$SUDO rm -rf "$ISO_DIR"; mkdir -p "$ISO_DIR"
 xorriso -osirrox on -indev "$BASE_ISO" -extract / "$ISO_DIR" > "$WORK/extract.log" 2>&1 \
   || { tail -20 "$WORK/extract.log"; die "Giải nén ISO thất bại — xem work/extract.log"; }
 [ -f "$ISO_DIR/casper/filesystem.squashfs" ] || die "Thiếu casper/filesystem.squashfs — cấu trúc ISO gốc không như kỳ vọng."
 
 # ---------- 5. Bung squashfs ----------
 log "Bung filesystem.squashfs -> $ROOTFS (vài phút) ..."
-rm -rf "$ROOTFS"
+$SUDO rm -rf "$ROOTFS"   # sudo: lần chạy trước để lại rootfs do root tạo
 $SUDO unsquashfs -d "$ROOTFS" "$ISO_DIR/casper/filesystem.squashfs" > "$WORK/unsquashfs.log" 2>&1 \
   || { tail -20 "$WORK/unsquashfs.log"; die "unsquashfs thất bại — xem work/unsquashfs.log"; }
-rm -f "$ISO_DIR/casper/filesystem.squashfs"   # xóa bản gốc, giải phóng ~3.5 GB trước khi nén lại
+# sudo bắt buộc: file/dir từ ISO gốc là read-only (444/555) — đây chính là lỗi của run #1
+$SUDO rm -f "$ISO_DIR/casper/filesystem.squashfs"   # xóa bản gốc, giải phóng ~3.5 GB trước khi nén lại
 log "Rootfs chiếm: $(du -sh "$ROOTFS" | cut -f1)"
 
 # ---------- 6. Overlay (tùy chọn — sẽ dùng khi lắp giao diện từ BytwX-Desktop) ----------
@@ -159,7 +161,8 @@ $SUDO rm -rf "$ROOTFS"
 
 # ---------- 12. Cập nhật md5sum.txt của ISO ----------
 log "Tạo lại md5sum.txt ..."
-( cd "$ISO_DIR" && find . -type f ! -name md5sum.txt -print0 | sort -z | xargs -0 md5sum > md5sum.txt )
+# sudo + env: md5sum.txt phải ghi vào cây ISO read-only, đường dẫn có thể chứa khoảng trắng
+$SUDO env "ISO_DIR=$ISO_DIR" bash -c 'cd "$ISO_DIR" && find . -type f ! -name md5sum.txt -print0 | sort -z | xargs -0 md5sum > md5sum.txt'
 
 # ---------- 13. Đóng gói ISO — giữ NGUYÊN cấu hình boot gốc (UEFI + BIOS) ----------
 # Cách làm: xorriso đọc lại đúng tham số boot của ISO gốc (-report_el_torito as_mkisofs)

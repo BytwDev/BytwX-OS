@@ -56,7 +56,8 @@ for repo in $REPOS; do
   fi
   [ -n "$SUMS_URL" ] || die "$repo ($RELEASE_TAG): Release thiếu asset SHA256SUMS — không thể xác minh .deb."
 
-  SUMS_FILE="$DEST/SHA256SUMS.$repo"
+  SAFE_REPO="$(printf '%s' "$repo" | tr '/' '_')"
+  SUMS_FILE="$DEST/SHA256SUMS.$SAFE_REPO"
   wget -q --timeout=60 --tries=3 -O "$SUMS_FILE" "$SUMS_URL" \
     || die "$repo ($RELEASE_TAG): không tải được SHA256SUMS."
 

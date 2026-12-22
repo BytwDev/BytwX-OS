@@ -34,13 +34,13 @@ if [ "$(id -u)" != 0 ] && command -v sudo >/dev/null 2>&1; then SUDO="sudo"; fi
 
 # ---------- 1. Công cụ cần thiết ----------
 MISSING=()
-for t in xorriso unsquashfs rsync wget; do
+for t in xorriso unsquashfs rsync wget aria2c; do
   command -v "$t" >/dev/null 2>&1 || MISSING+=("$t")
 done
 if [ "${#MISSING[@]}" -gt 0 ]; then
   log "Cài công cụ còn thiếu: ${MISSING[*]}"
   $SUDO apt-get update -y
-  $SUDO apt-get install -y xorriso squashfs-tools rsync wget
+  $SUDO apt-get install -y xorriso squashfs-tools rsync wget aria2
 fi
 
 # ---------- 2. Tải ISO gốc ----------
@@ -49,7 +49,16 @@ if [ -s "$BASE_ISO" ]; then
   log "Dùng lại ISO đã tải ở lần chạy trước: $BASE_ISO"
 else
   log "Tải ISO gốc (~3.1 GB): $BASE_ISO_URL"
-  wget -c --progress=dot:giga -O "$BASE_ISO" "$BASE_ISO_URL"
+  if command -v aria2c >/dev/null 2>&1; then
+    # 8 kết nối song song: ~1-1.5 phút thay vì ~4.5 phút của wget 1 luồng
+    aria2c -x8 -s8 -c --console-log-level=warn --summary-interval=0 \
+      -d "$WORK" -o "$(basename "$BASE_ISO")" "$BASE_ISO_URL" \
+      || { log "aria2c lỗi — dọn file dở và quay lại wget"
+           rm -f "$BASE_ISO" "$BASE_ISO.aria2"
+           wget -c --progress=dot:giga -O "$BASE_ISO" "$BASE_ISO_URL"; }
+  else
+    wget -c --progress=dot:giga -O "$BASE_ISO" "$BASE_ISO_URL"
+  fi
 fi
 
 # ---------- 3. Xác minh SHA256 (không bao giờ bỏ qua) ----------

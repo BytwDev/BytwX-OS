@@ -312,12 +312,19 @@ $SUDO env "ISO_DIR=$ISO_DIR" bash -c 'cd "$ISO_DIR" && find . -type f ! -name md
 # rồi dùng lại nguyên trạng khi đóng gói → grub/EFI/shim của Mint được bảo toàn,
 # không phải tự dựng bios.img/efi.img → ít rủi ro "ISO không boot" nhất cho v0.1.
 log "Đọc cấu hình boot từ ISO gốc ..."
-BOOT_LINE="$(xorriso -indev "$BASE_ISO" -report_el_torito as_mkisofs 2>"$WORK/report.log" | grep -v '^$' | tail -n 1 || true)"
-[ -n "$BOOT_LINE" ] || { cat "$WORK/report.log"; die "Không đọc được cấu hình boot từ ISO gốc."; }
-printf '%s\n' "$BOOT_LINE" > "$WORK/boot-opts.txt"
-case "$BOOT_LINE" in *eltorito*|*"-b "*) : ;; *) die "Cấu hình boot bất thường — xem work/boot-opts.txt";; esac
-# shellcheck disable=SC2294
-eval "BOOT_OPTS=($BOOT_LINE)"
+# as_mkisofs trả về MỖI TÙY CHỌN 1 DÒNG; phải giữ nguyên toàn bộ output,
+# không lấy "tail -n 1" (đó là lý do run #10 sai ở bước này).
+BOOT_OPTS_RAW="$(xorriso -indev "$BASE_ISO" -report_el_torito as_mkisofs 2>"$WORK/report.log" | sed '/^$/d' || true)"
+[ -n "$BOOT_OPTS_RAW" ] || { cat "$WORK/report.log"; die "Không đọc được cấu hình boot từ ISO gốc."; }
+printf '%s\n' "$BOOT_OPTS_RAW" > "$WORK/boot-opts.txt"
+# Phải có ít nhất một tùy chọn El Torito (BIOS hoặc EFI)
+if ! grep -Eq -- '^(-b|-e|-eltorito-alt-boot)' "$WORK/boot-opts.txt"; then
+  cat "$WORK/report.log"
+  die "Cấu hình boot không có El Torito (BIOS/EFI) — xem work/boot-opts.txt"
+fi
+# Mỗi dòng là một tùy chọn riêng của xorriso -as mkisofs
+mapfile -t BOOT_OPTS < <(echo "$BOOT_OPTS_RAW")
+log "Đọc được $((${#BOOT_OPTS[@]})) tùy chọn boot từ ISO gốc"
 
 # Lưu ý v0.1: volume label giữ nguyên của Mint (đổi label mà chưa đồng bộ grub.cfg/casper có thể gãy boot).
 # Việc đổi label + branding boot menu làm ở bước sau, có test riêng.

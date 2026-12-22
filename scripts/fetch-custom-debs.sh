@@ -14,7 +14,7 @@ mkdir -p "$DEST"
 FETCHED=0
 for repo in $REPOS; do
   API="https://api.github.com/repos/${repo}/releases/latest"
-  JSON="$(wget -q -O - "$API" 2>/dev/null || true)"
+  JSON="$(wget -q --timeout=30 --tries=2 -O - "$API" 2>/dev/null || true)"
   if [ -z "$JSON" ] || echo "$JSON" | grep -q '"message": *"Not Found"'; then
     echo "[fetch-debs] $repo: chưa có release nào — bỏ qua"
     continue
@@ -27,7 +27,7 @@ for repo in $REPOS; do
   for url in $URLS; do
     NAME="$(basename "$url")"
     echo "[fetch-debs] $repo: tải $NAME"
-    wget -q -O "$DEST/$NAME" "$url"
+    wget -q --timeout=60 --tries=3 -O "$DEST/$NAME" "$url"
     FETCHED=$((FETCHED + 1))
   done
 done

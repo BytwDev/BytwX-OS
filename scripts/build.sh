@@ -181,9 +181,28 @@ $SUDO cp config/packages-add.txt     "$ROOTFS/tmp/bytwx/packages-add.txt"
 $SUDO cp config/packages-remove.txt  "$ROOTFS/tmp/bytwx/packages-remove.txt"
 $SUDO chroot "$ROOTFS" /bin/bash /tmp/bytwx/customize.sh
 
-# ---------- 9. Cập nhật casper/filesystem.size ----------
+# ---------- 9. Cập nhật casper/filesystem.size + filesystem.manifest ----------
 log "Cập nhật casper/filesystem.size ..."
 $SUDO du -sx --block-size=1 "$ROOTFS" | cut -f1 | $SUDO tee "$ISO_DIR/casper/filesystem.size" >/dev/null
+
+# Tái tạo manifest: casper/live-installer đọc để biết gói nào đang có trong rootfs.
+# manifest-remove = gói có ở bản gốc nhưng vắng trong rootfs mới (diff TÍNH TRƯỚC
+# khi ghi đè manifest gốc). Đặt 2>/dev/null + || true: lỗi chỉ làm mất manifest
+# mới, không phá build.
+log "Cập nhật casper/filesystem.manifest (+ -remove) ..."
+$SUDO chroot "$ROOTFS" dpkg-query -W -f='${Package} ${Version}\n' 2>/dev/null \
+  | LC_ALL=C sort -u > "$WORK/fs.manifest.new" || true
+if [ -s "$WORK/fs.manifest.new" ]; then
+  OLD_MAN="$ISO_DIR/casper/filesystem.manifest"
+  if [ -f "$OLD_MAN" ]; then
+    LC_ALL=C comm -23 \
+      <(cut -d' ' -f1 "$OLD_MAN" | LC_ALL=C sort -u) \
+      <(cut -d' ' -f1 "$WORK/fs.manifest.new" | LC_ALL=C sort -u) \
+      | $SUDO tee "$ISO_DIR/casper/filesystem.manifest-remove" >/dev/null || true
+  fi
+  $SUDO cp "$WORK/fs.manifest.new" "$OLD_MAN"
+  log "Manifest: $(wc -l < "$WORK/fs.manifest.new") gói trong rootfs mới"
+fi
 
 # ---------- 10. Nén lại squashfs (zstd) ----------
 # SQUASHFS_COMP_LEVEL: 8 = build nhanh (dev, mặc định); 15 = nén mạnh cho bản release.

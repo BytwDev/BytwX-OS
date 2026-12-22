@@ -9,6 +9,10 @@
 # Chỉ khi đặt ALLOW_MISSING_DEBS=1 (build thử nền, không dùng để phát hành)
 # thì mới cho phép bỏ qua repo chưa có Release — và vẫn xác minh checksum
 # cho bất kỳ .deb nào tải được.
+#
+# LƯU Ý: tên file lấy từ asset .name (không phải basename của browser_download_url)
+# vì URL GitHub mã hóa dấu '+' thành '%2B' — nếu lấy từ URL, tên sẽ không khớp
+# dòng trong SHA256SUMS (lỗi đã gặp ở run #8).
 
 set -euo pipefail
 
@@ -44,10 +48,11 @@ for repo in $REPOS; do
     || die "$repo: phản hồi API không hợp lệ (thiếu trường assets)."
 
   RELEASE_TAG="$(echo "$JSON" | jq -r '.tag_name // "?"')"
-  URLS="$(echo "$JSON" | jq -r '.assets[]?.browser_download_url' | grep '\.deb$' || true)"
-  SUMS_URL="$(echo "$JSON" | jq -r '.assets[]?.browser_download_url' | grep -E '/SHA256SUMS$' || true)"
+  SUMS_URL="$(echo "$JSON" | jq -r '.assets[]? | select(.name == "SHA256SUMS") | .browser_download_url' | head -n 1)"
+  # Mỗi dòng: <tên file thật>\t<url tải>  — tên file lấy từ asset .name (không bị URL-encode)
+  DEB_LINES="$(echo "$JSON" | jq -r '.assets[]? | select(.name | endswith(".deb")) | [.name, .browser_download_url] | @tsv')"
 
-  if [ -z "$URLS" ]; then
+  if [ -z "$DEB_LINES" ]; then
     if [ "$ALLOW_MISSING" = "1" ]; then
       log "$repo ($RELEASE_TAG): Release không có asset .deb — bỏ qua (ALLOW_MISSING_DEBS=1)"
       continue
@@ -62,8 +67,8 @@ for repo in $REPOS; do
     || die "$repo ($RELEASE_TAG): không tải được SHA256SUMS."
 
   REPO_DEBS=0
-  for url in $URLS; do
-    NAME="$(basename "$url")"
+  while IFS=$'\t' read -r NAME url; do
+    [ -n "$NAME" ] || continue
     EXPECTED="$(awk -v f="$NAME" '$2==f || $2=="*"f {print $1; exit}' "$SUMS_FILE")"
     [ -n "$EXPECTED" ] || die "$repo ($RELEASE_TAG): SHA256SUMS không có dòng cho $NAME."
 
@@ -80,7 +85,7 @@ for repo in $REPOS; do
     log "  ✓ SHA256 khớp: $NAME"
     FETCHED=$((FETCHED + 1))
     REPO_DEBS=$((REPO_DEBS + 1))
-  done
+  done <<< "$DEB_LINES"
   rm -f "$SUMS_FILE"
   log "$repo ($RELEASE_TAG): đã xác minh $REPO_DEBS gói."
 done

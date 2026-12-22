@@ -115,14 +115,45 @@ if [ -n "${DESKTOP_DIR:-}" ] && [ -d "$DESKTOP_DIR" ]; then
       log "  đã chép: $(basename "$src") -> $dst"
     fi
   }
-  # xfce-settings là BẢN SAO của ~/.config (chứa xfce4/, Thunar/...) —
-  # chép cả cây vào skel để mọi user mới nhận đúng cấu hình BytwX
+  # xfce-settings là BẢN SAO của ~/.config (chứa xfce4/, Thunar/...).
+  # 1) /etc/skel/.config: user MỚI (tạo lúc cài đặt) nhận cấu hình BytwX.
+  # 2) Mọi home ĐÃ CÓ trong squashfs (ISO Mint có sẵn user live /home/mint với
+  #    ~/.config riêng): nếu chỉ chép skel thì phiên LIVE vẫn dùng panel/nền Mint gốc.
+  #    Chép đè + giữ đúng chủ sở hữu (uid:gid) của home đó.
   copy_if_nonempty "$DESKTOP_DIR/xfce-settings" "$ROOTFS/etc/skel/.config"
+  if [ -d "$DESKTOP_DIR/xfce-settings" ] && [ -d "$ROOTFS/home" ]; then
+    while IFS= read -r -d '' home_dir; do
+      home_owner="$($SUDO stat -c '%u:%g' "$home_dir")"
+      $SUDO mkdir -p "$home_dir/.config"
+      $SUDO rsync -a --exclude='.gitkeep' "$DESKTOP_DIR/xfce-settings/" "$home_dir/.config/"
+      $SUDO chown -R "$home_owner" "$home_dir/.config"
+      log "  đã chép: xfce-settings -> ${home_dir#"$ROOTFS"}/.config (chủ $home_owner)"
+    done < <($SUDO find "$ROOTFS/home" -mindepth 1 -maxdepth 1 -type d ! -name lost+found -print0 2>/dev/null)
+  fi
   copy_if_nonempty "$DESKTOP_DIR/wallpaper"     "$ROOTFS/usr/share/backgrounds/bytwx"
   copy_if_nonempty "$DESKTOP_DIR/branding/logo" "$ROOTFS/usr/share/backgrounds/bytwx"
   copy_if_nonempty "$DESKTOP_DIR/lightdm"       "$ROOTFS/etc/lightdm"
   copy_if_nonempty "$DESKTOP_DIR/themes"        "$ROOTFS/usr/share/themes"
   copy_if_nonempty "$DESKTOP_DIR/icons"         "$ROOTFS/usr/share/icons"
+
+  # Cache icon hicolor cũ không biết các logo mới (bytwx-logo) -> xóa để GTK quét lại;
+  # customize.sh sẽ dựng lại icon-theme.cache trong chroot nếu có gtk-update-icon-cache.
+  if [ -d "$DESKTOP_DIR/icons/hicolor" ]; then
+    $SUDO rm -f "$ROOTFS/usr/share/icons/hicolor/icon-theme.cache"
+  fi
+
+  # Hậu kiểm: các tài nguyên giao diện BẮT BUỘC phải có trong rootfs, thiếu => dừng build
+  # (không phát hành ISO mất wallpaper/logo/panel).
+  for rel in \
+    usr/share/backgrounds/bytwx/bytwx-wallpaper.png \
+    usr/share/backgrounds/bytwx/bytwx-logo-256.png \
+    usr/share/icons/hicolor/48x48/apps/bytwx-logo.png \
+    usr/share/icons/hicolor/512x512/apps/bytwx-logo.png \
+    etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-panel.xml \
+    etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-desktop.xml; do
+    [ -s "$ROOTFS/$rel" ] || die "Thiếu tài nguyên giao diện sau khi tích hợp BytwX-Desktop: $rel"
+  done
+  log "Hậu kiểm giao diện OK: wallpaper + logo + panel Whisker + nền desktop"
 fi
 
 # ---------- 6c. Gói .deb tự build từ BytwX-Packages (BẮT BUỘC + xác minh SHA256) ----------

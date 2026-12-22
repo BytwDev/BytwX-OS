@@ -126,6 +126,22 @@ for unit in avahi-daemon cups-browsed; do
   fi
 done
 
+# ---------- 7/7 Icon cache (logo BytwX cho nút menu Whisker) ----------
+# build.sh đã xóa icon-theme.cache cũ của hicolor trước khi vào chroot; dựng lại cache
+# để GTK/XFCE tìm thấy 'bytwx-logo' ngay từ lần đăng nhập đầu. Nếu thiếu tool thì
+# KHÔNG fail build: không có cache, GTK vẫn tự quét thư mục icon.
+if [ -d /usr/share/icons/hicolor ]; then
+  if command -v gtk-update-icon-cache >/dev/null 2>&1; then
+    if gtk-update-icon-cache -f -t /usr/share/icons/hicolor >/dev/null 2>&1; then
+      log "Đã dựng lại icon cache hicolor (bytwx-logo)"
+    else
+      log "CẢNH BÁO: gtk-update-icon-cache lỗi — GTK sẽ tự quét thư mục icon"
+    fi
+  else
+    log "BỎ QUA icon cache: không có gtk-update-icon-cache — GTK sẽ tự quét thư mục icon"
+  fi
+fi
+
 # ---------- Dọn dẹp trước khi nén ----------
 apt-get clean
 rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/*.deb /tmp/bytwx

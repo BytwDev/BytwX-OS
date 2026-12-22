@@ -95,7 +95,7 @@ $SUDO unsquashfs -d "$ROOTFS" "$ISO_DIR/casper/filesystem.squashfs" > "$WORK/uns
   || { tail -20 "$WORK/unsquashfs.log"; die "unsquashfs thất bại — xem work/unsquashfs.log"; }
 # sudo bắt buộc: file/dir từ ISO gốc là read-only (444/555) — đây chính là lỗi của run #1
 $SUDO rm -f "$ISO_DIR/casper/filesystem.squashfs"   # xóa bản gốc, giải phóng ~3.5 GB trước khi nén lại
-log "Rootfs chiếm: $(du -sh "$ROOTFS" | cut -f1)"
+log "Rootfs chiếm: $(du -sh "$ROOTFS" 2>/dev/null | cut -f1)"
 
 # ---------- 6. Overlay (tùy chọn — cấu hình đặt thẳng trong repo BytwX-OS) ----------
 if [ -d overlay ]; then
@@ -108,9 +108,10 @@ if [ -n "${DESKTOP_DIR:-}" ] && [ -d "$DESKTOP_DIR" ]; then
   log "Tích hợp giao diện từ $DESKTOP_DIR ..."
   copy_if_nonempty() {
     local src="$1" dst="$2"
-    if [ -d "$src" ] && [ -n "$(ls -A "$src" 2>/dev/null)" ]; then
+    # .gitkeep không phải nội dung — loại khỏi kiểm tra "rỗng" và khỏi lần chép
+    if [ -d "$src" ] && [ -n "$(ls -A "$src" 2>/dev/null | grep -v '\.gitkeep')" ]; then
       $SUDO mkdir -p "$dst"
-      $SUDO rsync -a "$src/" "$dst/"
+      $SUDO rsync -a --exclude='.gitkeep' "$src/" "$dst/"
       log "  đã chép: $(basename "$src") -> $dst"
     fi
   }

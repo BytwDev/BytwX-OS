@@ -1,35 +1,88 @@
 #!/usr/bin/env bash
 # language: bash · file: scripts/fetch-custom-debs.sh · target: GitHub Actions (ubuntu-latest) hoặc Linux cục bộ
-# Tải các .deb tự build từ GitHub Releases của các repo BytwX vào thư mục đích ($1, mặc định work/custom-debs).
-# Nguyên tắc: chưa có Release / chưa có .deb => thoát 0 với ghi chú — KHÔNG làm gãy build ISO.
+# Tải + XÁC MINH các .deb tự build từ GitHub Releases của BytwX-Packages vào thư mục đích ($1).
+#
+# Chế độ mặc định (nghiêm ngặt — dùng cho build phát hành):
+#   - Repo không có Release, Release không có .deb, thiếu SHA256SUMS, tải lỗi,
+#     thiếu checksum hoặc checksum sai => THOÁT KHÁC 0 => build.sh DỪNG BUILD.
+#   - Mọi .deb tải về phải khớp SHA256 với asset SHA256SUMS của cùng Release.
+# Chỉ khi đặt ALLOW_MISSING_DEBS=1 (build thử nền, không dùng để phát hành)
+# thì mới cho phép bỏ qua repo chưa có Release — và vẫn xác minh checksum
+# cho bất kỳ .deb nào tải được.
 
 set -euo pipefail
 
 DEST="${1:-work/custom-debs}"
 # Danh sách repo lấy .deb, cách nhau bằng dấu cách — sửa nếu thêm nguồn
 REPOS="${CUSTOM_DEB_REPOS:-BytwDev/BytwX-Packages}"
+ALLOW_MISSING="${ALLOW_MISSING_DEBS:-0}"
 
+log() { echo "[fetch-debs] $*"; }
+die() { echo "[fetch-debs][LỖI] $*" >&2; exit 1; }
+
+command -v jq >/dev/null 2>&1 || die "Thiếu jq (dùng để đọc JSON GitHub API)."
+command -v sha256sum >/dev/null 2>&1 || die "Thiếu sha256sum."
+command -v wget >/dev/null 2>&1 || die "Thiếu wget."
+
+rm -rf "$DEST"
 mkdir -p "$DEST"
 
 FETCHED=0
 for repo in $REPOS; do
   API="https://api.github.com/repos/${repo}/releases/latest"
-  JSON="$(wget -q --timeout=30 --tries=2 -O - "$API" 2>/dev/null || true)"
-  if [ -z "$JSON" ] || echo "$JSON" | grep -q '"message": *"Not Found"'; then
-    echo "[fetch-debs] $repo: chưa có release nào — bỏ qua"
-    continue
+  JSON="$(wget -q --timeout=30 --tries=3 -O - "$API" 2>/dev/null)" \
+    || die "$repo: không gọi được GitHub API ($API)."
+
+  if echo "$JSON" | jq -e '.message == "Not Found"' >/dev/null 2>&1; then
+    if [ "$ALLOW_MISSING" = "1" ]; then
+      log "$repo: chưa có release nào — bỏ qua (ALLOW_MISSING_DEBS=1)"
+      continue
+    fi
+    die "$repo: chưa có Release nào. Hãy đẩy tag v* lên BytwX-Packages để CI tạo Release, hoặc đặt ALLOW_MISSING_DEBS=1 nếu chỉ build thử nền."
   fi
+  echo "$JSON" | jq -e '.assets' >/dev/null 2>&1 \
+    || die "$repo: phản hồi API không hợp lệ (thiếu trường assets)."
+
+  RELEASE_TAG="$(echo "$JSON" | jq -r '.tag_name // "?"')"
   URLS="$(echo "$JSON" | jq -r '.assets[]?.browser_download_url' | grep '\.deb$' || true)"
+  SUMS_URL="$(echo "$JSON" | jq -r '.assets[]?.browser_download_url' | grep -E '/SHA256SUMS$' || true)"
+
   if [ -z "$URLS" ]; then
-    echo "[fetch-debs] $repo: release mới nhất không có asset .deb — bỏ qua"
-    continue
+    if [ "$ALLOW_MISSING" = "1" ]; then
+      log "$repo ($RELEASE_TAG): Release không có asset .deb — bỏ qua (ALLOW_MISSING_DEBS=1)"
+      continue
+    fi
+    die "$repo ($RELEASE_TAG): Release không có gói .deb nào — không thể tích hợp."
   fi
+  [ -n "$SUMS_URL" ] || die "$repo ($RELEASE_TAG): Release thiếu asset SHA256SUMS — không thể xác minh .deb."
+
+  SUMS_FILE="$DEST/SHA256SUMS.$repo"
+  wget -q --timeout=60 --tries=3 -O "$SUMS_FILE" "$SUMS_URL" \
+    || die "$repo ($RELEASE_TAG): không tải được SHA256SUMS."
+
+  REPO_DEBS=0
   for url in $URLS; do
     NAME="$(basename "$url")"
-    echo "[fetch-debs] $repo: tải $NAME"
-    wget -q --timeout=60 --tries=3 -O "$DEST/$NAME" "$url"
+    EXPECTED="$(awk -v f="$NAME" '$2==f || $2=="*"f {print $1; exit}' "$SUMS_FILE")"
+    [ -n "$EXPECTED" ] || die "$repo ($RELEASE_TAG): SHA256SUMS không có dòng cho $NAME."
+
+    log "$repo ($RELEASE_TAG): tải $NAME"
+    wget -q --timeout=120 --tries=3 -O "$DEST/$NAME.part" "$url" \
+      || die "$repo ($RELEASE_TAG): tải thất bại $NAME"
+    ACTUAL="$(sha256sum "$DEST/$NAME.part" | awk '{print $1}')"
+    EXPECTED_LC="$(printf '%s' "$EXPECTED" | tr 'A-Z' 'a-z')"
+    if [ "$ACTUAL" != "$EXPECTED_LC" ]; then
+      rm -f "$DEST/$NAME.part"
+      die "$repo ($RELEASE_TAG): SHA256 KHÔNG khớp cho $NAME (mong đợi $EXPECTED_LC, nhận $ACTUAL)."
+    fi
+    mv "$DEST/$NAME.part" "$DEST/$NAME"
+    log "  ✓ SHA256 khớp: $NAME"
     FETCHED=$((FETCHED + 1))
+    REPO_DEBS=$((REPO_DEBS + 1))
   done
+  rm -f "$SUMS_FILE"
+  log "$repo ($RELEASE_TAG): đã xác minh $REPO_DEBS gói."
 done
 
-echo "[fetch-debs] Tổng cộng: $FETCHED file .deb -> $DEST"
+[ "$FETCHED" -gt 0 ] || die "Không tải được gói .deb nào — dừng build để không phát hành ISO thiếu ứng dụng BytwX."
+log "Tổng cộng: $FETCHED gói .deb đã tải + xác minh SHA256 -> $DEST"

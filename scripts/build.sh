@@ -119,22 +119,31 @@ if [ -n "${DESKTOP_DIR:-}" ] && [ -d "$DESKTOP_DIR" ]; then
   # chép cả cây vào skel để mọi user mới nhận đúng cấu hình BytwX
   copy_if_nonempty "$DESKTOP_DIR/xfce-settings" "$ROOTFS/etc/skel/.config"
   copy_if_nonempty "$DESKTOP_DIR/wallpaper"     "$ROOTFS/usr/share/backgrounds/bytwx"
+  copy_if_nonempty "$DESKTOP_DIR/branding/logo" "$ROOTFS/usr/share/backgrounds/bytwx"
   copy_if_nonempty "$DESKTOP_DIR/lightdm"       "$ROOTFS/etc/lightdm"
   copy_if_nonempty "$DESKTOP_DIR/themes"        "$ROOTFS/usr/share/themes"
   copy_if_nonempty "$DESKTOP_DIR/icons"         "$ROOTFS/usr/share/icons"
 fi
 
-# ---------- 6c. Gói .deb tự build từ BytwX-Packages (tùy chọn) ----------
+# ---------- 6c. Gói .deb tự build từ BytwX-Packages (BẮT BUỘC + xác minh SHA256) ----------
+# Nghiêm ngặt: mọi repo trong CUSTOM_DEB_REPOS phải có Release kèm .deb + SHA256SUMS,
+# và mọi .deb phải khớp checksum — sai/thiếu => DỪNG BUILD. Chỉ build thử nền mới đặt
+# ALLOW_MISSING_DEBS=1 (workflow_dispatch có input tương ứng, mặc định tắt).
 CUSTOM_DEBS="$WORK/custom-debs"
-mkdir -p "$CUSTOM_DEBS"
 if [ -f scripts/fetch-custom-debs.sh ]; then
   bash scripts/fetch-custom-debs.sh "$CUSTOM_DEBS" \
-    || log "CẢNH BÁO: fetch-custom-debs.sh lỗi — tiếp tục build KHÔNG có .deb custom"
+    || die "Tích hợp gói .deb custom thất bại — dừng build để không phát hành ISO thiếu ứng dụng BytwX."
 fi
-if compgen -G "$CUSTOM_DEBS/*.deb" > /dev/null; then
+if ! compgen -G "$CUSTOM_DEBS/*.deb" > /dev/null; then
+  if [ "${ALLOW_MISSING_DEBS:-0}" = "1" ]; then
+    log "CẢNH BÁO: không có .deb custom nào (ALLOW_MISSING_DEBS=1) — build thử nền, KHÔNG phát hành."
+  else
+    die "Không có gói .deb custom nào trong $CUSTOM_DEBS — dừng build."
+  fi
+else
   $SUDO mkdir -p "$ROOTFS/tmp/custom-debs"
   $SUDO cp "$CUSTOM_DEBS"/*.deb "$ROOTFS/tmp/custom-debs/"
-  log "Đã nạp $(ls -1 "$CUSTOM_DEBS"/*.deb | wc -l) file .deb custom vào rootfs"
+  log "Đã nạp $(ls -1 "$CUSTOM_DEBS"/*.deb | wc -l) gói .deb custom (đã xác minh SHA256) vào rootfs"
 fi
 
 # ---------- 7. Chuẩn bị chroot ----------
@@ -180,6 +189,21 @@ $SUDO cp config/os.env               "$ROOTFS/tmp/bytwx/os.env"
 $SUDO cp config/packages-add.txt     "$ROOTFS/tmp/bytwx/packages-add.txt"
 $SUDO cp config/packages-remove.txt  "$ROOTFS/tmp/bytwx/packages-remove.txt"
 $SUDO chroot "$ROOTFS" /bin/bash /tmp/bytwx/customize.sh
+
+# Hậu kiểm: mọi .deb custom đã nạp PHẢI được cài + apt-mark hold trong rootfs,
+# nếu không thì dừng build — ISO không được phát hành khi thiếu ứng dụng BytwX.
+if compgen -G "$CUSTOM_DEBS/*.deb" > /dev/null; then
+  HELD="$($SUDO chroot "$ROOTFS" apt-mark showhold 2>/dev/null || true)"
+  for f in "$CUSTOM_DEBS"/*.deb; do
+    PKG="$(dpkg-deb -f "$f" Package)"
+    $SUDO chroot "$ROOTFS" dpkg -s "$PKG" >/dev/null 2>&1 \
+      || die "Gói custom $PKG không được cài trong rootfs — dừng build."
+    echo "$HELD" | grep -qx "$PKG" \
+      || die "Gói custom $PKG chưa được apt-mark hold — dừng build."
+    log "Hậu kiểm OK: $PKG đã cài + hold"
+  done
+  ( cd "$CUSTOM_DEBS" && sha256sum *.deb ) > "$OUT/CUSTOM-DEBS-SHA256SUMS"
+fi
 
 # ---------- 9. Cập nhật casper/filesystem.size + filesystem.manifest ----------
 log "Cập nhật casper/filesystem.size ..."

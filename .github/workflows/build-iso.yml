@@ -11,6 +11,10 @@ on:
         description: "Đẩy ISO lên GitHub Releases sau khi build?"
         type: boolean
         default: true
+      allow_missing_debs:
+        description: "CHỈ build thử nền: cho phép thiếu Release/.deb từ BytwX-Packages (KHÔNG dùng để phát hành)"
+        type: boolean
+        default: false
   push:
     tags: ["v*"]   # vd: đẩy tag v0.1 để build + phát hành bản 0.1
 
@@ -50,6 +54,7 @@ jobs:
       - name: Build ISO (remaster từ Mint 27 XFCE)
         env:
           DESKTOP_DIR: ${{ github.workspace }}/desktop
+          ALLOW_MISSING_DEBS: ${{ inputs.allow_missing_debs && '1' || '0' }}
         run: bash scripts/build.sh
 
       - name: Kiểm tra sản phẩm
@@ -59,19 +64,27 @@ jobs:
 
       - name: Đẩy lên GitHub Releases (mỗi file < 2 GB)
         # Chỉ upload phần chia nhỏ (.part-*) — KHÔNG upload ISO nguyên bản > 2 GB (GitHub từ chối).
+        # Cũng chặn phát hành ISO "thiếu ứng dụng BytwX" nếu build không có .deb custom.
         if: ${{ github.event_name == 'push' || inputs.upload_release }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          set -euo pipefail
           source config/os.env
+          if [ "${ALLOW_MISSING_DEBS:-0}" = "1" ] || [ "${{ inputs.allow_missing_debs }}" = "true" ]; then
+            echo "::error::Build thử nền (allow_missing_debs) — không được phát hành Release."
+            exit 1
+          fi
           TAG="v${OS_VERSION}"
+          # Chốt chặn cuối: ISO chỉ được lên Release khi danh sách .deb đã cài tồn tại.
+          [ -s work/out/CUSTOM-DEBS-SHA256SUMS ] || { echo "::error::Thiếu work/out/CUSTOM-DEBS-SHA256SUMS — ISO không chứa gói BytwX."; exit 1; }
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" work/out/*.part-* work/out/SHA256SUMS work/out/GHEP-ISO.txt --clobber
+            gh release upload "$TAG" work/out/*.part-* work/out/SHA256SUMS work/out/GHEP-ISO.txt work/out/CUSTOM-DEBS-SHA256SUMS --clobber
           else
             gh release create "$TAG" \
-              work/out/*.part-* work/out/SHA256SUMS work/out/GHEP-ISO.txt \
+              work/out/*.part-* work/out/SHA256SUMS work/out/GHEP-ISO.txt work/out/CUSTOM-DEBS-SHA256SUMS \
               --title "BytwX ${OS_VERSION}" \
-              --notes "Bản build tự động (remaster từ Linux Mint 27 “Adrien” XFCE). Hướng dẫn ghép file: xem GHEP-ISO.txt."
+              --notes "Bản build tự động (remaster từ Linux Mint 27 “Adrien” XFCE). Hướng dẫn ghép file: xem GHEP-ISO.txt. Danh sách gói BytwX đã cài: CUSTOM-DEBS-SHA256SUMS."
           fi
 
       - name: Lưu ISO (chia nhỏ) + checksum làm Artifact (khi không đẩy Release)
@@ -84,3 +97,4 @@ jobs:
             work/out/*.part-*
             work/out/SHA256SUMS
             work/out/GHEP-ISO.txt
+            work/out/CUSTOM-DEBS-SHA256SUMS

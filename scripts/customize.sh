@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # language: bash · file: scripts/customize.sh · target: chạy BÊN TRONG chroot do build.sh tạo (quyền root)
 # v0.1 — tùy biến tối thiểu, đúng phạm vi Bytw chốt:
-#   1/4 Branding os-release / lsb-release -> BytwX
-#   2/4 Cài/gỡ gói theo config/packages-*.txt
-#   3/4 Bật zram (zstd)
-#   4/4 Ghi sysctl tối ưu bộ nhớ /etc/sysctl.d/99-bytwx.conf
+#   1/5 Branding os-release / lsb-release -> BytwX
+#   2/5 Cài/gỡ gói theo config/packages-*.txt
+#   3/5 Cài các gói .deb tự build (BytwX-Packages) + apt-mark hold
+#   4/5 Bật zram (zstd)
+#   5/5 Ghi sysctl tối ưu bộ nhớ /etc/sysctl.d/99-bytwx.conf
 
 set -euo pipefail
 
@@ -48,7 +49,7 @@ else
   log "os-release đã là BytwX — bỏ qua bước branding"
 fi
 
-# ---------- 2/4 Cài/gỡ gói theo config ----------
+# ---------- 2/5 Cài/gỡ gói theo config ----------
 list_pkgs() { grep -Ev '^\s*(#|$)' "$1" 2>/dev/null || true; }
 mapfile -t ADD_PKGS < <(list_pkgs "$BYTWX_DIR/packages-add.txt")
 mapfile -t RM_PKGS  < <(list_pkgs "$BYTWX_DIR/packages-remove.txt")
@@ -66,7 +67,22 @@ if [ "${#RM_PKGS[@]}" -gt 0 ]; then
   apt-get remove -y --purge "${RM_PKGS[@]}"
 fi
 
-# ---------- 3/4 zram (zstd) ----------
+# ---------- 3/5 Gói .deb tự build từ BytwX-Packages ----------
+# build.sh đã nạp sẵn vào /tmp/custom-debs. Cài xong BẮT BUỘC apt-mark hold
+# để "apt upgrade" không ghi đè mất bản custom (ràng buộc số 8 của agents.md).
+if compgen -G "/tmp/custom-debs/*.deb" > /dev/null; then
+  log "Cài các gói .deb tự build:"
+  if ! dpkg -i /tmp/custom-debs/*.deb; then
+    apt-get update -y
+    DEBIAN_FRONTEND=noninteractive apt-get -f install -y
+  fi
+  for f in /tmp/custom-debs/*.deb; do
+    PKG_NAME="$(dpkg-deb -f "$f" Package)"
+    apt-mark hold "$PKG_NAME" && log "apt-mark hold: $PKG_NAME"
+  done
+fi
+
+# ---------- 4/5 zram (zstd) ----------
 if dpkg -s zram-tools >/dev/null 2>&1; then
   log "Cấu hình zram: ALGO=zstd, PERCENT=50"
   cat > /etc/default/zramswap <<'EOF'
@@ -85,7 +101,7 @@ else
   log "BỎ QUA zram: zram-tools chưa được cài (thêm 'zram-tools' vào config/packages-add.txt nếu muốn)"
 fi
 
-# ---------- 4/4 sysctl tối ưu bộ nhớ ----------
+# ---------- 5/5 sysctl tối ưu bộ nhớ ----------
 log "Ghi /etc/sysctl.d/99-bytwx.conf"
 cat > /etc/sysctl.d/99-bytwx.conf <<'EOF'
 # BytwX — tối ưu bộ nhớ cho máy ít RAM, đi cùng zram

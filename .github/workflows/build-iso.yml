@@ -30,6 +30,14 @@ jobs:
       - name: Lấy mã nguồn
         uses: actions/checkout@v4
 
+      - name: Lấy giao diện từ BytwX-Desktop
+        # Không cần checkout BytwX-Tools/Packages: mã nguồn công cụ đi vào ISO qua
+        # gói .deb tải từ Releases (fetch-custom-debs.sh), không vào trực tiếp.
+        uses: actions/checkout@v4
+        with:
+          repository: BytwDev/BytwX-Desktop
+          path: desktop
+
       - name: Dọn dung lượng runner (lấy ~40 GB trống)
         # Trên runner mặc định chỉ trống ~15-25 GB, không đủ cho ISO 3 GB + rootfs ~11 GB.
         run: |
@@ -40,6 +48,8 @@ jobs:
           df -h /
 
       - name: Build ISO (remaster từ Mint 27 XFCE)
+        env:
+          DESKTOP_DIR: ${{ github.workspace }}/desktop
         run: bash scripts/build.sh
 
       - name: Kiểm tra sản phẩm
@@ -64,11 +74,13 @@ jobs:
               --notes "Bản build tự động (remaster từ Linux Mint 27 “Adrien” XFCE). Hướng dẫn ghép file: xem GHEP-ISO.txt."
           fi
 
-      - name: Lưu checksum làm Artifact (khi không đẩy Release)
+      - name: Lưu ISO (chia nhỏ) + checksum làm Artifact (khi không đẩy Release)
         if: ${{ github.event_name == 'workflow_dispatch' && !inputs.upload_release }}
         uses: actions/upload-artifact@v4
         with:
-          name: bytwx-checksums
+          name: bytwx-iso
+          retention-days: 14
           path: |
+            work/out/*.part-*
             work/out/SHA256SUMS
             work/out/GHEP-ISO.txt

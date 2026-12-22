@@ -88,10 +88,41 @@ $SUDO unsquashfs -d "$ROOTFS" "$ISO_DIR/casper/filesystem.squashfs" > "$WORK/uns
 $SUDO rm -f "$ISO_DIR/casper/filesystem.squashfs"   # xóa bản gốc, giải phóng ~3.5 GB trước khi nén lại
 log "Rootfs chiếm: $(du -sh "$ROOTFS" | cut -f1)"
 
-# ---------- 6. Overlay (tùy chọn — sẽ dùng khi lắp giao diện từ BytwX-Desktop) ----------
+# ---------- 6. Overlay (tùy chọn — cấu hình đặt thẳng trong repo BytwX-OS) ----------
 if [ -d overlay ]; then
   log "Chép đè overlay/ vào rootfs ..."
   $SUDO rsync -a overlay/ "$ROOTFS"/
+fi
+
+# ---------- 6b. Giao diện từ BytwX-Desktop (tùy chọn — qua DESKTOP_DIR do workflow cấp) ----------
+if [ -n "${DESKTOP_DIR:-}" ] && [ -d "$DESKTOP_DIR" ]; then
+  log "Tích hợp giao diện từ $DESKTOP_DIR ..."
+  copy_if_nonempty() {
+    local src="$1" dst="$2"
+    if [ -d "$src" ] && [ -n "$(ls -A "$src" 2>/dev/null)" ]; then
+      $SUDO mkdir -p "$dst"
+      $SUDO rsync -a "$src/" "$dst/"
+      log "  đã chép: $(basename "$src") -> $dst"
+    fi
+  }
+  copy_if_nonempty "$DESKTOP_DIR/xfce-settings" "$ROOTFS/etc/skel/.config/xfce4"
+  copy_if_nonempty "$DESKTOP_DIR/wallpaper"     "$ROOTFS/usr/share/backgrounds/bytwx"
+  copy_if_nonempty "$DESKTOP_DIR/lightdm"       "$ROOTFS/etc/lightdm"
+  copy_if_nonempty "$DESKTOP_DIR/themes"        "$ROOTFS/usr/share/themes"
+  copy_if_nonempty "$DESKTOP_DIR/icons"         "$ROOTFS/usr/share/icons"
+fi
+
+# ---------- 6c. Gói .deb tự build từ BytwX-Packages (tùy chọn) ----------
+CUSTOM_DEBS="$WORK/custom-debs"
+mkdir -p "$CUSTOM_DEBS"
+if [ -f scripts/fetch-custom-debs.sh ]; then
+  bash scripts/fetch-custom-debs.sh "$CUSTOM_DEBS" \
+    || log "CẢNH BÁO: fetch-custom-debs.sh lỗi — tiếp tục build KHÔNG có .deb custom"
+fi
+if compgen -G "$CUSTOM_DEBS/*.deb" > /dev/null; then
+  $SUDO mkdir -p "$ROOTFS/tmp/custom-debs"
+  $SUDO cp "$CUSTOM_DEBS"/*.deb "$ROOTFS/tmp/custom-debs/"
+  log "Đã nạp $(ls -1 "$CUSTOM_DEBS"/*.deb | wc -l) file .deb custom vào rootfs"
 fi
 
 # ---------- 7. Chuẩn bị chroot ----------

@@ -1,0 +1,4 @@
+# config/packages-remove.txt — gói APT cần GỠ BỎ (mỗi dòng 1 gói, # = ghi chú)
+# v0.1: đang trống — cố tình vậy, để ISO gần nguyên bản Mint (dễ tìm lỗi gốc).
+# CẢNH BÁO khi điền sau này: KHÔNG gỡ NetworkManager, pipewire/pulseaudio,
+# dbus, lightdm — gỡ nhầm 1 trong các gói này là mất mạng/mất desktop.

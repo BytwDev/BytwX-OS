@@ -1,0 +1,12 @@
+# Sản phẩm build — KHÔNG commit file nặng (.iso / .squashfs / .deb) vào Git
+work/
+out/
+*.iso
+*.iso.part-*
+*.squashfs
+*.deb
+SHA256SUMS
+
+# File tạm / log
+*.log
+__pycache__/

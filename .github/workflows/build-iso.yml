@@ -1,0 +1,74 @@
+# language: yaml · file: .github/workflows/build-iso.yml · target: GitHub Actions (ubuntu-latest)
+# Dây chuyền build BytwX ISO: dọn ổ runner -> remaster (scripts/build.sh) -> chia nhỏ ISO -> đẩy Release.
+# Chạy thủ công từ tab Actions (workflow_dispatch), hoặc tự động khi đẩy tag dạng v*
+
+name: Build BytwX ISO
+
+on:
+  workflow_dispatch:
+    inputs:
+      upload_release:
+        description: "Đẩy ISO lên GitHub Releases sau khi build?"
+        type: boolean
+        default: true
+  push:
+    tags: ["v*"]   # vd: đẩy tag v0.1 để build + phát hành bản 0.1
+
+permissions:
+  contents: write   # bắt buộc để tạo Release (Bytw phải bật "Read and write permissions" trong Settings → Actions → General)
+
+concurrency:
+  group: build-iso
+  cancel-in-progress: false   # không chạy 2 lần build ISO cùng lúc (mỗi lần nặng ~25 GB đĩa)
+
+jobs:
+  build-iso:
+    name: Build BytwX ISO
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - name: Lấy mã nguồn
+        uses: actions/checkout@v4
+
+      - name: Dọn dung lượng runner (lấy ~40 GB trống)
+        # Trên runner mặc định chỉ trống ~15-25 GB, không đủ cho ISO 3 GB + rootfs ~11 GB.
+        run: |
+          sudo rm -rf /opt/hostedtoolcache /usr/local/lib/android /usr/share/dotnet \
+            /opt/ghc /usr/local/.ghcup /usr/local/share/boost /usr/share/swift \
+            /usr/lib/jvm /usr/share/miniconda /opt/az || true
+          sudo docker image prune -af >/dev/null 2>&1 || true
+          df -h /
+
+      - name: Build ISO (remaster từ Mint 27 XFCE)
+        run: bash scripts/build.sh
+
+      - name: Kiểm tra sản phẩm
+        run: |
+          ls -lh work/out/
+          echo "Số phần chia nhỏ: $(ls work/out/*.part-* 2>/dev/null | wc -l)"
+
+      - name: Đẩy lên GitHub Releases (mỗi file < 2 GB)
+        # Chỉ upload phần chia nhỏ (.part-*) — KHÔNG upload ISO nguyên bản > 2 GB (GitHub từ chối).
+        if: ${{ github.event_name == 'push' || inputs.upload_release }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          source config/os.env
+          TAG="v${OS_VERSION}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" work/out/*.part-* work/out/SHA256SUMS work/out/GHEP-ISO.txt --clobber
+          else
+            gh release create "$TAG" \
+              work/out/*.part-* work/out/SHA256SUMS work/out/GHEP-ISO.txt \
+              --title "BytwX ${OS_VERSION}" \
+              --notes "Bản build tự động (remaster từ Linux Mint 27 “Adrien” XFCE). Hướng dẫn ghép file: xem GHEP-ISO.txt."
+          fi
+
+      - name: Lưu checksum làm Artifact (khi không đẩy Release)
+        if: ${{ github.event_name == 'workflow_dispatch' && !inputs.upload_release }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: bytwx-checksums
+          path: |
+            work/out/SHA256SUMS
+            work/out/GHEP-ISO.txt

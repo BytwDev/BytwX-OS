@@ -1,0 +1,209 @@
+#!/usr/bin/env bash
+# language: bash · file: scripts/build.sh · target: GitHub Actions (ubuntu-latest) hoặc Linux cục bộ
+# BytwX ISO builder (v0.1) — remaster từ ISO gốc:
+#   tải ISO Mint -> giải nén -> chroot customize.sh -> nén lại squashfs -> đóng gói ISO.
+# Chạy: bash scripts/build.sh   (cần sudo nếu không chạy bằng root)
+
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(dirname "$SCRIPT_DIR")"
+cd "$REPO_ROOT"
+
+log() { echo "[bytwx] $*"; }
+die() { echo "[bytwx][LỖI] $*" >&2; exit 1; }
+
+# ---------- 0. Cấu hình ----------
+# shellcheck source=/dev/null
+source config/os.env
+: "${OS_NAME:?Thiếu OS_NAME trong config/os.env}"
+: "${OS_ID:?Thiếu OS_ID trong config/os.env}"
+: "${OS_VERSION:?Thiếu OS_VERSION trong config/os.env}"
+: "${BASE_ISO_URL:?Thiếu BASE_ISO_URL (URL ISO gốc) — xem config/os.env}"
+BASE_SHA256="${BASE_SHA256:-}"
+
+WORK="${WORK_DIR:-$REPO_ROOT/work}"
+ISO_DIR="$WORK/iso"      # cây thư mục ISO gốc (đã giải nén)
+ROOTFS="$WORK/rootfs"    # squashfs đã bung — nơi chạy chroot
+OUT="$WORK/out"          # ISO thành phẩm + phần chia nhỏ + checksum
+BASE_ISO="$WORK/base.iso"
+rm -rf "$OUT"; mkdir -p "$WORK" "$OUT"
+
+SUDO=""
+if [ "$(id -u)" != 0 ] && command -v sudo >/dev/null 2>&1; then SUDO="sudo"; fi
+
+# ---------- 1. Công cụ cần thiết ----------
+MISSING=()
+for t in xorriso unsquashfs rsync wget; do
+  command -v "$t" >/dev/null 2>&1 || MISSING+=("$t")
+done
+if [ "${#MISSING[@]}" -gt 0 ]; then
+  log "Cài công cụ còn thiếu: ${MISSING[*]}"
+  $SUDO apt-get update -y
+  $SUDO apt-get install -y xorriso squashfs-tools rsync wget
+fi
+
+# ---------- 2. Tải ISO gốc ----------
+ISO_BASENAME="$(basename "$BASE_ISO_URL")"
+if [ -s "$BASE_ISO" ]; then
+  log "Dùng lại ISO đã tải ở lần chạy trước: $BASE_ISO"
+else
+  log "Tải ISO gốc (~3.1 GB): $BASE_ISO_URL"
+  wget -c --progress=dot:giga -O "$BASE_ISO" "$BASE_ISO_URL"
+fi
+
+# ---------- 3. Xác minh SHA256 (không bao giờ bỏ qua) ----------
+log "Xác minh checksum của ISO gốc..."
+EXPECTED=""
+if [ -n "$BASE_SHA256" ]; then
+  EXPECTED="$BASE_SHA256"
+else
+  # Linux Mint công bố file checksum ngay trong cùng thư mục với ISO
+  SUMS_FILE="$WORK/sha256sums-upstream"
+  if wget -q -O "$SUMS_FILE" "$(dirname "$BASE_ISO_URL")/sha256sums" \
+     || wget -q -O "$SUMS_FILE" "$(dirname "$BASE_ISO_URL")/SHA256SUMS" \
+     || wget -q -O "$SUMS_FILE" "$(dirname "$BASE_ISO_URL")/sha256sum.txt"; then
+    EXPECTED="$(awk -v f="$ISO_BASENAME" 'tolower($2)==tolower(f) || $2=="*"f {print $1; exit}' "$SUMS_FILE")"
+  fi
+fi
+[ -n "$EXPECTED" ] || die "Không xác minh được checksum (không có BASE_SHA256 và không tải được file checksum từ thư mục ISO). Hãy điền BASE_SHA256 trong config/os.env."
+ACTUAL="$(sha256sum "$BASE_ISO" | awk '{print $1}')"
+[ "$ACTUAL" = "$(echo "$EXPECTED" | tr 'A-Z' 'a-z')" ] || die "SHA256 KHÔNG khớp! ISO tải về hỏng hoặc sai nguồn. Xem: $WORK/sha256sums-upstream"
+log "Checksum khớp: $ACTUAL"
+
+# ---------- 4. Giải nén ISO ----------
+log "Giải nén ISO vào $ISO_DIR ..."
+rm -rf "$ISO_DIR"; mkdir -p "$ISO_DIR"
+xorriso -osirrox on -indev "$BASE_ISO" -extract / "$ISO_DIR" > "$WORK/extract.log" 2>&1 \
+  || { tail -20 "$WORK/extract.log"; die "Giải nén ISO thất bại — xem work/extract.log"; }
+[ -f "$ISO_DIR/casper/filesystem.squashfs" ] || die "Thiếu casper/filesystem.squashfs — cấu trúc ISO gốc không như kỳ vọng."
+
+# ---------- 5. Bung squashfs ----------
+log "Bung filesystem.squashfs -> $ROOTFS (vài phút) ..."
+rm -rf "$ROOTFS"
+$SUDO unsquashfs -d "$ROOTFS" "$ISO_DIR/casper/filesystem.squashfs" > "$WORK/unsquashfs.log" 2>&1 \
+  || { tail -20 "$WORK/unsquashfs.log"; die "unsquashfs thất bại — xem work/unsquashfs.log"; }
+rm -f "$ISO_DIR/casper/filesystem.squashfs"   # xóa bản gốc, giải phóng ~3.5 GB trước khi nén lại
+log "Rootfs chiếm: $(du -sh "$ROOTFS" | cut -f1)"
+
+# ---------- 6. Overlay (tùy chọn — sẽ dùng khi lắp giao diện từ BytwX-Desktop) ----------
+if [ -d overlay ]; then
+  log "Chép đè overlay/ vào rootfs ..."
+  $SUDO rsync -a overlay/ "$ROOTFS"/
+fi
+
+# ---------- 7. Chuẩn bị chroot ----------
+# DNS cho apt trong chroot; lưu trạng thái gốc để khôi phục khi thoát
+RESOLV="$ROOTFS/etc/resolv.conf"
+RESOLV_LINK="$($SUDO readlink "$RESOLV" 2>/dev/null || true)"
+$SUDO rm -f "$RESOLV"
+$SUDO cp /etc/resolv.conf "$RESOLV"
+
+# Chặn service tự khởi động khi apt cài gói trong chroot (tránh "target is busy" khi umount)
+$SUDO tee "$ROOTFS/usr/sbin/policy-rc.d" >/dev/null <<'EOF'
+#!/bin/sh
+exit 101
+EOF
+$SUDO chmod +x "$ROOTFS/usr/sbin/policy-rc.d"
+
+cleanup() {
+  local rc=$?
+  $SUDO umount -lf "$ROOTFS/dev/pts" 2>/dev/null || true
+  $SUDO umount -lf "$ROOTFS/proc"    2>/dev/null || true
+  $SUDO umount -lf "$ROOTFS/sys"     2>/dev/null || true
+  $SUDO umount -lf "$ROOTFS/dev"     2>/dev/null || true
+  $SUDO rm -f "$ROOTFS/usr/sbin/policy-rc.d" 2>/dev/null || true
+  if [ -n "$RESOLV_LINK" ]; then
+    $SUDO ln -sfn "$RESOLV_LINK" "$RESOLV" 2>/dev/null || true
+  else
+    $SUDO rm -f "$RESOLV" 2>/dev/null || true
+  fi
+  exit "$rc"
+}
+trap cleanup EXIT
+
+$SUDO mount --bind /dev     "$ROOTFS/dev"
+$SUDO mount --bind /dev/pts "$ROOTFS/dev/pts"
+$SUDO mount --bind /proc    "$ROOTFS/proc"
+$SUDO mount --bind /sys     "$ROOTFS/sys"
+
+# ---------- 8. Chạy customize.sh bên trong chroot ----------
+log "Chạy scripts/customize.sh trong chroot ..."
+$SUDO mkdir -p "$ROOTFS/tmp/bytwx"
+$SUDO cp scripts/customize.sh        "$ROOTFS/tmp/bytwx/customize.sh"
+$SUDO cp config/os.env               "$ROOTFS/tmp/bytwx/os.env"
+$SUDO cp config/packages-add.txt     "$ROOTFS/tmp/bytwx/packages-add.txt"
+$SUDO cp config/packages-remove.txt  "$ROOTFS/tmp/bytwx/packages-remove.txt"
+$SUDO chroot "$ROOTFS" /bin/bash /tmp/bytwx/customize.sh
+
+# ---------- 9. Cập nhật casper/filesystem.size ----------
+log "Cập nhật casper/filesystem.size ..."
+$SUDO du -sx --block-size=1 "$ROOTFS" | cut -f1 | $SUDO tee "$ISO_DIR/casper/filesystem.size" >/dev/null
+
+# ---------- 10. Nén lại squashfs (zstd) ----------
+log "mksquashfs (zstd) — mất khoảng 10-20 phút ..."
+$SUDO mksquashfs "$ROOTFS" "$ISO_DIR/casper/filesystem.squashfs" \
+  -noappend -comp zstd -b 1M -all-root -no-recovery \
+  -processors "$(nproc)" > "$WORK/mksquashfs.log" 2>&1 \
+  || { tail -20 "$WORK/mksquashfs.log"; die "mksquashfs thất bại — xem work/mksquashfs.log"; }
+
+# ---------- 11. Dọn rootfs + unmount (giải phóng ~10 GB trước khi tạo ISO) ----------
+$SUDO umount -lf "$ROOTFS/dev/pts" 2>/dev/null || true
+$SUDO umount -lf "$ROOTFS/proc"    2>/dev/null || true
+$SUDO umount -lf "$ROOTFS/sys"     2>/dev/null || true
+$SUDO umount -lf "$ROOTFS/dev"     2>/dev/null || true
+$SUDO rm -f "$ROOTFS/usr/sbin/policy-rc.d"
+if [ -n "$RESOLV_LINK" ]; then $SUDO ln -sfn "$RESOLV_LINK" "$RESOLV"; else $SUDO rm -f "$RESOLV"; fi
+trap - EXIT
+$SUDO rm -rf "$ROOTFS"
+
+# ---------- 12. Cập nhật md5sum.txt của ISO ----------
+log "Tạo lại md5sum.txt ..."
+( cd "$ISO_DIR" && find . -type f ! -name md5sum.txt -print0 | sort -z | xargs -0 md5sum > md5sum.txt )
+
+# ---------- 13. Đóng gói ISO — giữ NGUYÊN cấu hình boot gốc (UEFI + BIOS) ----------
+# Cách làm: xorriso đọc lại đúng tham số boot của ISO gốc (-report_el_torito as_mkisofs)
+# rồi dùng lại nguyên trạng khi đóng gói → grub/EFI/shim của Mint được bảo toàn,
+# không phải tự dựng bios.img/efi.img → ít rủi ro "ISO không boot" nhất cho v0.1.
+log "Đọc cấu hình boot từ ISO gốc ..."
+BOOT_LINE="$(xorriso -indev "$BASE_ISO" -report_el_torito as_mkisofs 2>"$WORK/report.log" | grep -v '^$' | tail -n 1 || true)"
+[ -n "$BOOT_LINE" ] || { cat "$WORK/report.log"; die "Không đọc được cấu hình boot từ ISO gốc."; }
+printf '%s\n' "$BOOT_LINE" > "$WORK/boot-opts.txt"
+case "$BOOT_LINE" in *eltorito*|*"-b "*) : ;; *) die "Cấu hình boot bất thường — xem work/boot-opts.txt";; esac
+# shellcheck disable=SC2294
+eval "BOOT_OPTS=($BOOT_LINE)"
+
+# Lưu ý v0.1: volume label giữ nguyên của Mint (đổi label mà chưa đồng bộ grub.cfg/casper có thể gãy boot).
+# Việc đổi label + branding boot menu làm ở bước sau, có test riêng.
+FINAL_ISO="$OUT/${OS_ID}-${OS_VERSION}-xfce-amd64.iso"
+log "Đóng gói $FINAL_ISO ..."
+xorriso -as mkisofs "${BOOT_OPTS[@]}" -output "$FINAL_ISO" "$ISO_DIR" > "$WORK/xorriso.log" 2>&1 \
+  || { tail -20 "$WORK/xorriso.log"; die "xorriso thất bại — xem work/xorriso.log"; }
+rm -f "$BASE_ISO"   # đã dùng xong, giải phóng ~3.1 GB
+
+# ---------- 14. Chia nhỏ (giới hạn 2 GB/file của GitHub Releases) + checksum ----------
+log "Chia nhỏ ISO (1900 MB/phần) + tạo checksum ..."
+( cd "$OUT"
+  ISO_F="$(basename "$FINAL_ISO")"
+  split -b 1900M -d "$ISO_F" "$ISO_F.part-"
+  sha256sum "$ISO_F" > SHA256SUMS
+  sha256sum "$ISO_F".part-* >> SHA256SUMS
+  cat > GHEP-ISO.txt <<EOF
+BytwX ${OS_VERSION} — hướng dẫn ghép file ISO đã chia nhỏ
+==========================================================
+1) Tải đủ các file ${ISO_F}.part-00, .part-01, ... và SHA256SUMS về cùng 1 thư mục.
+2) Ghép lại:
+   - Linux / macOS :  cat ${ISO_F}.part-* > ${ISO_F}
+   - Windows (CMD) :  copy /b ${ISO_F}.part-* ${ISO_F}
+3) Kiểm tra sau khi ghép:
+   - Linux / macOS :  sha256sum -c SHA256SUMS
+   - Windows       :  certutil -hashfile ${ISO_F} SHA256
+EOF
+)
+
+# ---------- 15. Tổng kết ----------
+log "HOÀN TẤT — sản phẩm trong $OUT:"
+ls -lh "$OUT"
+echo "----- SHA256 -----"
+cat "$OUT/SHA256SUMS"
+df -h /

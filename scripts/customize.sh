@@ -1,0 +1,103 @@
+#!/usr/bin/env bash
+# language: bash · file: scripts/customize.sh · target: chạy BÊN TRONG chroot do build.sh tạo (quyền root)
+# v0.1 — tùy biến tối thiểu, đúng phạm vi Bytw chốt:
+#   1/4 Branding os-release / lsb-release -> BytwX
+#   2/4 Cài/gỡ gói theo config/packages-*.txt
+#   3/4 Bật zram (zstd)
+#   4/4 Ghi sysctl tối ưu bộ nhớ /etc/sysctl.d/99-bytwx.conf
+
+set -euo pipefail
+
+BYTWX_DIR="/tmp/bytwx"
+# shellcheck source=/dev/null
+[ -f "$BYTWX_DIR/os.env" ] && . "$BYTWX_DIR/os.env"
+
+OS_NAME="${OS_NAME:-BytwX}"
+OS_ID="${OS_ID:-bytwx}"
+OS_VERSION="${OS_VERSION:-0.1}"
+OS_REPO_URL="${OS_REPO_URL:-https://github.com/BytwDev/BytwX-OS}"
+
+log() { echo "[bytwx-chroot] $*"; }
+
+[ "$(id -u)" = 0 ] || { echo "customize.sh phải chạy dưới root (bên trong chroot)"; exit 1; }
+export DEBIAN_FRONTEND=noninteractive
+
+# ---------- 1/4 Branding ----------
+# KHÔNG thay nguyên file os-release: giữ các trường gốc của Mint (VERSION_ID,
+# VERSION_CODENAME, UBUNTU_CODENAME, ID_LIKE...) để kho APT và công cụ Mint không vỡ.
+# os-release ưu tiên GIÁ TRỊ XUẤT HIỆN SAU, nên chỉ cần nối khối override vào cuối file.
+if ! grep -q "^ID=${OS_ID}$" /etc/os-release; then
+  cp /etc/os-release /etc/os-release.mint-original
+  cat >> /etc/os-release <<EOF
+
+# --- BytwX branding (append-override: giá trị sau ghi đè giá trị trước) ---
+NAME="${OS_NAME}"
+ID="${OS_ID}"
+VERSION="${OS_VERSION} (Adrien)"
+PRETTY_NAME="${OS_NAME} ${OS_VERSION}"
+HOME_URL="${OS_REPO_URL}"
+SUPPORT_URL="${OS_REPO_URL}"
+EOF
+  # lsb-release: chỉ đổi dòng mô tả, giữ DISTRIB_ID / DISTRIB_CODENAME gốc
+  # (mintsources, mintupdate... đọc các trường đó để chọn kho đúng)
+  if [ -f /etc/lsb-release ]; then
+    sed -i "s/^DISTRIB_DESCRIPTION=.*/DISTRIB_DESCRIPTION=\"${OS_NAME} ${OS_VERSION}\"/" /etc/lsb-release
+  fi
+  log "Đã branding: $(grep PRETTY_NAME /etc/os-release)"
+else
+  log "os-release đã là BytwX — bỏ qua bước branding"
+fi
+
+# ---------- 2/4 Cài/gỡ gói theo config ----------
+list_pkgs() { grep -Ev '^\s*(#|$)' "$1" 2>/dev/null || true; }
+mapfile -t ADD_PKGS < <(list_pkgs "$BYTWX_DIR/packages-add.txt")
+mapfile -t RM_PKGS  < <(list_pkgs "$BYTWX_DIR/packages-remove.txt")
+
+if [ "${#ADD_PKGS[@]}" -gt 0 ] || [ "${#RM_PKGS[@]}" -gt 0 ]; then
+  log "apt-get update ..."
+  apt-get update -y
+fi
+if [ "${#ADD_PKGS[@]}" -gt 0 ]; then
+  log "Cài thêm: ${ADD_PKGS[*]}"
+  apt-get install -y "${ADD_PKGS[@]}"
+fi
+if [ "${#RM_PKGS[@]}" -gt 0 ]; then
+  log "Gỡ bỏ: ${RM_PKGS[*]}"
+  apt-get remove -y --purge "${RM_PKGS[@]}"
+fi
+
+# ---------- 3/4 zram (zstd) ----------
+if dpkg -s zram-tools >/dev/null 2>&1; then
+  log "Cấu hình zram: ALGO=zstd, PERCENT=50"
+  cat > /etc/default/zramswap <<'EOF'
+# BytwX — swap nén trên RAM: thuật toán zstd, kích thước 50% RAM, ưu tiên cao hơn swap đĩa
+ALGO=zstd
+PERCENT=50
+PRIORITY=100
+EOF
+  # Chỉ enable khi unit thật sự tồn tại — script không gãy trên biến thể zram-tools
+  if [ -f /lib/systemd/system/zramswap.service ]; then
+    systemctl enable zramswap.service
+  else
+    log "CẢNH BÁO: không thấy zramswap.service — kiểm tra lại gói zram-tools"
+  fi
+else
+  log "BỎ QUA zram: zram-tools chưa được cài (thêm 'zram-tools' vào config/packages-add.txt nếu muốn)"
+fi
+
+# ---------- 4/4 sysctl tối ưu bộ nhớ ----------
+log "Ghi /etc/sysctl.d/99-bytwx.conf"
+cat > /etc/sysctl.d/99-bytwx.conf <<'EOF'
+# BytwX — tối ưu bộ nhớ cho máy ít RAM, đi cùng zram
+# page-cluster=0       : không gộp trang khi swap vào zram (nén theo trang, truy cập nhanh hơn)
+vm.page-cluster = 0
+# swappiness=180       : chủ động swap vào zram (zram rẻ hơn đĩa nhiều; kernel >= 5.8 cho phép tới 200)
+vm.swappiness = 180
+# vfs_cache_pressure=50: giữ cache inode/dentry lâu hơn một chút cho XFCE mượt
+vm.vfs_cache_pressure = 50
+EOF
+
+# ---------- Dọn dẹp trước khi nén ----------
+apt-get clean
+rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/*.deb /tmp/bytwx
+log "Xong — rootfs sẵn sàng để nén lại."

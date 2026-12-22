@@ -1,0 +1,4 @@
+# config/packages-add.txt — gói APT cần CÀI THÊM (mỗi dòng 1 gói, # = ghi chú)
+# Được scripts/customize.sh đọc và cài trong chroot. Gói nào không cần sửa code
+# thì cài trực tiếp từ kho Ubuntu/Mint — không đưa vào BytwX-Packages.
+zram-tools

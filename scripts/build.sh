@@ -176,9 +176,11 @@ log "Cập nhật casper/filesystem.size ..."
 $SUDO du -sx --block-size=1 "$ROOTFS" | cut -f1 | $SUDO tee "$ISO_DIR/casper/filesystem.size" >/dev/null
 
 # ---------- 10. Nén lại squashfs (zstd) ----------
-log "mksquashfs (zstd) — mất khoảng 10-20 phút ..."
+# SQUASHFS_COMP_LEVEL: 8 = build nhanh (dev, mặc định); 15 = nén mạnh cho bản release.
+LEVEL="${SQUASHFS_COMP_LEVEL:-8}"
+log "mksquashfs (zstd, level $LEVEL) — mất khoảng 10-25 phút ..."
 $SUDO mksquashfs "$ROOTFS" "$ISO_DIR/casper/filesystem.squashfs" \
-  -noappend -comp zstd -b 1M -all-root -no-recovery \
+  -noappend -comp zstd -Xcompression-level "$LEVEL" -b 1M -all-root -no-recovery \
   -processors "$(nproc)" > "$WORK/mksquashfs.log" 2>&1 \
   || { tail -20 "$WORK/mksquashfs.log"; die "mksquashfs thất bại — xem work/mksquashfs.log"; }
 

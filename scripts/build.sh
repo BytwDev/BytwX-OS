@@ -153,6 +153,15 @@ if [ -n "${DESKTOP_DIR:-}" ] && [ -d "$DESKTOP_DIR" ]; then
     etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-desktop.xml; do
     [ -s "$ROOTFS/$rel" ] || die "Thiếu tài nguyên giao diện sau khi tích hợp BytwX-Desktop: $rel"
   done
+  # User live của Mint là /home/mint (xem mint-live-session/add-installer-launcher):
+  # nếu có home này thì panel + nền BytwX BẮT BUỘC phải đã vào ~/.config của nó.
+  if [ -d "$ROOTFS/home/mint" ]; then
+    for f in xfce4-panel.xml xfce4-desktop.xml; do
+      [ -s "$ROOTFS/home/mint/.config/xfce4/xfconf/xfce-perchannel-xml/$f" ] \
+        || die "Thiếu $f trong /home/mint/.config — phiên live sẽ quay về giao diện Mint gốc."
+    done
+    log "Hậu kiểm home live /home/mint OK: panel + nền BytwX"
+  fi
   log "Hậu kiểm giao diện OK: wallpaper + logo + panel Whisker + nền desktop"
 fi
 

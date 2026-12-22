@@ -6,6 +6,7 @@
 #   3/5 Cài các gói .deb tự build (BytwX-Packages) + apt-mark hold
 #   4/5 Bật zram (zstd)
 #   5/5 Ghi sysctl tối ưu bộ nhớ /etc/sysctl.d/99-bytwx.conf
+#   6/6 System Integration: tắt dịch vụ nền thừa (thận trọng, có kiểm tra unit)
 
 set -euo pipefail
 
@@ -101,7 +102,7 @@ else
   log "BỎ QUA zram: zram-tools chưa được cài (thêm 'zram-tools' vào config/packages-add.txt nếu muốn)"
 fi
 
-# ---------- 5/5 sysctl tối ưu bộ nhớ ----------
+# ---------- 5/6 sysctl tối ưu bộ nhớ ----------
 log "Ghi /etc/sysctl.d/99-bytwx.conf"
 cat > /etc/sysctl.d/99-bytwx.conf <<'EOF'
 # BytwX — tối ưu bộ nhớ cho máy ít RAM, đi cùng zram
@@ -112,6 +113,18 @@ vm.swappiness = 180
 # vfs_cache_pressure=50: giữ cache inode/dentry lâu hơn một chút cho XFCE mượt
 vm.vfs_cache_pressure = 50
 EOF
+
+# ---------- 6/6 System Integration: dịch vụ nền (v0.1 — thận trọng) ----------
+# Chỉ tắt dịch vụ RÕ RÀNG là thừa, luôn kiểm tra unit tồn tại trước (agents.md 6.1).
+# TUYỆT ĐỐI không đụng: NetworkManager, pipewire/pulseaudio, dbus, lightdm, bluetooth.
+for unit in avahi-daemon cups-browsed; do
+  if [ -f "/lib/systemd/system/${unit}.service" ] || [ -f "/etc/systemd/system/${unit}.service" ]; then
+    systemctl disable "${unit}.service" 2>/dev/null || true
+    log "System Integration: đã tắt dịch vụ thừa '$unit'"
+  else
+    log "System Integration: không thấy '$unit' — bỏ qua"
+  fi
+done
 
 # ---------- Dọn dẹp trước khi nén ----------
 apt-get clean

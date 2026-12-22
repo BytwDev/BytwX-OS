@@ -105,7 +105,9 @@ if [ -n "${DESKTOP_DIR:-}" ] && [ -d "$DESKTOP_DIR" ]; then
       log "  đã chép: $(basename "$src") -> $dst"
     fi
   }
-  copy_if_nonempty "$DESKTOP_DIR/xfce-settings" "$ROOTFS/etc/skel/.config/xfce4"
+  # xfce-settings là BẢN SAO của ~/.config (chứa xfce4/, Thunar/...) —
+  # chép cả cây vào skel để mọi user mới nhận đúng cấu hình BytwX
+  copy_if_nonempty "$DESKTOP_DIR/xfce-settings" "$ROOTFS/etc/skel/.config"
   copy_if_nonempty "$DESKTOP_DIR/wallpaper"     "$ROOTFS/usr/share/backgrounds/bytwx"
   copy_if_nonempty "$DESKTOP_DIR/lightdm"       "$ROOTFS/etc/lightdm"
   copy_if_nonempty "$DESKTOP_DIR/themes"        "$ROOTFS/usr/share/themes"

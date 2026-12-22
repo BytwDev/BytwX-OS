@@ -268,7 +268,29 @@ if [ -s "$WORK/fs.manifest.new" ]; then
   log "Manifest: $(wc -l < "$WORK/fs.manifest.new") gói trong rootfs mới"
 fi
 
-# ---------- 10. Nén lại squashfs (zstd) ----------
+# ---------- 10. Unmount chroot trước khi nén (BẮT BUỘC) ----------
+# Nếu không unmount /dev /proc /sys trước mksquashfs, nó sẽ duyệt cả cây
+# pseudo-filesystem này trong rootfs -> nén "vô hạn" / timeout (đã gặp ở run #9).
+$SUDO umount -lf "$ROOTFS/dev/pts" 2>/dev/null || true
+$SUDO umount -lf "$ROOTFS/proc"    2>/dev/null || true
+$SUDO umount -lf "$ROOTFS/sys"     2>/dev/null || true
+$SUDO umount -lf "$ROOTFS/dev"     2>/dev/null || true
+$SUDO rm -f "$ROOTFS/usr/sbin/policy-rc.d"
+if [ -n "$RESOLV_LINK" ]; then $SUDO ln -sfn "$RESOLV_LINK" "$RESOLV"; else $SUDO rm -f "$RESOLV"; fi
+trap - EXIT
+
+# Kiểm tra chốt: không được còn mount point nào trước khi nén
+for mp in "$ROOTFS/dev/pts" "$ROOTFS/proc" "$ROOTFS/sys" "$ROOTFS/dev"; do
+  if mountpoint -q "$mp" 2>/dev/null; then
+    $SUDO umount -lf "$mp" 2>/dev/null || true
+  fi
+done
+if mountpoint -q "$ROOTFS/dev" 2>/dev/null || mountpoint -q "$ROOTFS/proc" 2>/dev/null || mountpoint -q "$ROOTFS/sys" 2>/dev/null; then
+  die "Chroot vẫn còn mount point (dev/proc/sys) — không được mksquashfs."
+fi
+log "Chroot đã unmount sạch — sẵn sàng nén squashfs"
+
+# ---------- 11. Nén lại squashfs (zstd) ----------
 # SQUASHFS_COMP_LEVEL: 8 = build nhanh (dev, mặc định); 15 = nén mạnh cho bản release.
 LEVEL="${SQUASHFS_COMP_LEVEL:-8}"
 log "mksquashfs (zstd, level $LEVEL) — mất khoảng 10-25 phút ..."
@@ -277,14 +299,7 @@ $SUDO mksquashfs "$ROOTFS" "$ISO_DIR/casper/filesystem.squashfs" \
   -processors "$(nproc)" > "$WORK/mksquashfs.log" 2>&1 \
   || { tail -20 "$WORK/mksquashfs.log"; die "mksquashfs thất bại — xem work/mksquashfs.log"; }
 
-# ---------- 11. Dọn rootfs + unmount (giải phóng ~10 GB trước khi tạo ISO) ----------
-$SUDO umount -lf "$ROOTFS/dev/pts" 2>/dev/null || true
-$SUDO umount -lf "$ROOTFS/proc"    2>/dev/null || true
-$SUDO umount -lf "$ROOTFS/sys"     2>/dev/null || true
-$SUDO umount -lf "$ROOTFS/dev"     2>/dev/null || true
-$SUDO rm -f "$ROOTFS/usr/sbin/policy-rc.d"
-if [ -n "$RESOLV_LINK" ]; then $SUDO ln -sfn "$RESOLV_LINK" "$RESOLV"; else $SUDO rm -f "$RESOLV"; fi
-trap - EXIT
+# Giải phóng ~10 GB trước khi tạo ISO
 $SUDO rm -rf "$ROOTFS"
 
 # ---------- 12. Cập nhật md5sum.txt của ISO ----------

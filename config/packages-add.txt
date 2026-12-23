@@ -1,4 +1,12 @@
 # config/packages-add.txt — gói APT cần CÀI THÊM (mỗi dòng 1 gói, # = ghi chú)
-# Được scripts/customize.sh đọc và cài trong chroot. Gói nào không cần sửa code
-# thì cài trực tiếp từ kho Ubuntu/Mint — không đưa vào BytwX-Packages.
+# Được scripts/customize.sh đọc và cài trong chroot (một lệnh apt-get install chung —
+# thiếu gói nào là apt báo lỗi và DỪNG BUILD, nên chỉ để gói chắc chắn có trong kho Mint/Ubuntu).
+# Gói nào không cần sửa code thì cài trực tiếp từ kho Ubuntu/Mint — không đưa vào BytwX-Packages.
 zram-tools
+
+# --- Bảo mật / khôi phục / build theme (BytwX 0.2) ---
+clamav
+clamav-freshclam
+ufw
+timeshift
+sassc

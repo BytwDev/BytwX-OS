@@ -1,0 +1,35 @@
+# config/packages-optional.txt — gói CÀI TỪNG GÓI, thiếu gói nào chỉ cảnh báo (không gãy build).
+# Dùng cho gói có tên thay đổi giữa các bản Ubuntu/Mint hoặc không bắt buộc 100%.
+# customize.sh cài từng dòng bằng apt-get install -y --no-install-recommends; gói nào lỗi => log CẢNH BÁO.
+# Sau khi cài, customize.sh vẫn hậu kiểm danh sách gói LÕI bên dưới (thiếu => dừng build).
+
+# --- Giao diện: icon + font + con trỏ + theme ---
+papirus-icon-theme
+fonts-inter
+fonts-noto
+fonts-noto-color-emoji
+fonts-jetbrains-mono
+bibata-cursor-theme
+dmz-cursor-theme
+sassc
+
+# --- Tiếng Việt & bộ gõ ---
+language-pack-vi
+language-pack-gnome-vi
+fcitx5
+fcitx5-unikey
+fcitx5-config-qt
+fcitx5-frontend-gtk3
+fcitx5-frontend-gtk2
+fcitx5-frontend-qt5
+
+# --- Tiện ích nhẹ cài sẵn ---
+flameshot
+warpinator
+btop
+ripgrep
+fd-find
+bat
+eza
+bottom
+starship

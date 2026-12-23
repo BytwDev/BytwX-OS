@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # language: bash · file: scripts/build.sh · target: GitHub Actions (ubuntu-latest) hoặc Linux cục bộ
-# BytwX ISO builder (v0.1) — remaster từ ISO gốc:
+# BytwX ISO builder (v0.2) — remaster từ ISO gốc:
 #   tải ISO Mint -> giải nén -> chroot customize.sh -> nén lại squashfs -> đóng gói ISO.
 # Chạy: bash scripts/build.sh   (cần sudo nếu không chạy bằng root)
 
@@ -88,6 +88,25 @@ xorriso -osirrox on -indev "$BASE_ISO" -extract / "$ISO_DIR" > "$WORK/extract.lo
   || { tail -20 "$WORK/extract.log"; die "Giải nén ISO thất bại — xem work/extract.log"; }
 [ -f "$ISO_DIR/casper/filesystem.squashfs" ] || die "Thiếu casper/filesystem.squashfs — cấu trúc ISO gốc không như kỳ vọng."
 
+# ---------- 4b. Branding menu boot (GRUB + ISOLINUX) ----------
+# CHỈ sửa các dòng TIÊU ĐỀ menu (menuentry/submenu/menu label/menu title/label).
+# KHÔNG đụng dòng tìm volume label (`search --label ...`) hay tham số kernel (`append ...`)
+# vì volume label của ISO vẫn giữ nguyên của Mint (đổi label dễ làm gãy boot).
+brand_boot_cfg() {
+  local f="$1"
+  $SUDO chmod u+w "$f" 2>/dev/null || true
+  $SUDO sed -i -E \
+    -e '/^[[:space:]]*(menuentry|submenu|menu[[:space:]]+label|menu[[:space:]]+title|MENU[[:space:]]+LABEL|MENU[[:space:]]+TITLE|label|LABEL)[[:space:]]/ s/Linux Mint 27 "Adrien"/BytwX '"${OS_VERSION}"'/g' \
+    -e '/^[[:space:]]*(menuentry|submenu|menu[[:space:]]+label|menu[[:space:]]+title|MENU[[:space:]]+LABEL|MENU[[:space:]]+TITLE|label|LABEL)[[:space:]]/ s/Linux Mint 27/BytwX '"${OS_VERSION}"'/g' \
+    "$f" 2>/dev/null || true
+}
+BOOT_BRANDED=0
+while IFS= read -r -d '' f; do
+  brand_boot_cfg "$f"
+  BOOT_BRANDED=$((BOOT_BRANDED + 1))
+done < <(find "$ISO_DIR" -type f \( -name 'grub.cfg' -o -name 'isolinux.cfg' -o -name 'txt.cfg' -o -name 'menu.cfg' \) -print0 2>/dev/null)
+log "Đã đổi tiêu đề menu boot thành 'Start BytwX ${OS_VERSION}...' trong ${BOOT_BRANDED} file cấu hình GRUB/ISOLINUX"
+
 # ---------- 5. Bung squashfs ----------
 log "Bung filesystem.squashfs -> $ROOTFS (vài phút) ..."
 $SUDO rm -rf "$ROOTFS"   # sudo: lần chạy trước để lại rootfs do root tạo
@@ -136,6 +155,14 @@ if [ -n "${DESKTOP_DIR:-}" ] && [ -d "$DESKTOP_DIR" ]; then
   copy_if_nonempty "$DESKTOP_DIR/themes"        "$ROOTFS/usr/share/themes"
   copy_if_nonempty "$DESKTOP_DIR/icons"         "$ROOTFS/usr/share/icons"
 
+  # Script hỗ trợ đặt wallpaper theo tên monitor THẬT (XFCE 4.20): cài vào /usr/local/bin
+  # rồi gọi từ autostart (xfce-settings/autostart/bytwx-desktop-fallback.desktop).
+  if [ -s "$DESKTOP_DIR/scripts/bytwx-desktop-fallback" ]; then
+    $SUDO install -D -m 0755 "$DESKTOP_DIR/scripts/bytwx-desktop-fallback" \
+      "$ROOTFS/usr/local/bin/bytwx-desktop-fallback"
+    log "  đã cài: scripts/bytwx-desktop-fallback -> /usr/local/bin/bytwx-desktop-fallback"
+  fi
+
   # Cache icon hicolor cũ không biết các logo mới (bytwx-logo) -> xóa để GTK quét lại;
   # customize.sh sẽ dựng lại icon-theme.cache trong chroot nếu có gtk-update-icon-cache.
   if [ -d "$DESKTOP_DIR/icons/hicolor" ]; then
@@ -149,8 +176,15 @@ if [ -n "${DESKTOP_DIR:-}" ] && [ -d "$DESKTOP_DIR" ]; then
     usr/share/backgrounds/bytwx/bytwx-logo-256.png \
     usr/share/icons/hicolor/48x48/apps/bytwx-logo.png \
     usr/share/icons/hicolor/512x512/apps/bytwx-logo.png \
+    usr/share/icons/hicolor/48x48/apps/distributor-logo.png \
+    usr/local/bin/bytwx-desktop-fallback \
+    etc/skel/.config/autostart/bytwx-desktop-fallback.desktop \
+    etc/skel/.config/starship.toml \
     etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-panel.xml \
-    etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-desktop.xml; do
+    etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-desktop.xml \
+    etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/xfwm4.xml \
+    etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/xsettings.xml \
+    etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-keyboard-shortcuts.xml; do
     [ -s "$ROOTFS/$rel" ] || die "Thiếu tài nguyên giao diện sau khi tích hợp BytwX-Desktop: $rel"
   done
   # User live của Mint là /home/mint (xem mint-live-session/add-installer-launcher):
@@ -184,6 +218,22 @@ else
   $SUDO mkdir -p "$ROOTFS/tmp/custom-debs"
   $SUDO cp "$CUSTOM_DEBS"/*.deb "$ROOTFS/tmp/custom-debs/"
   log "Đã nạp $(ls -1 "$CUSTOM_DEBS"/*.deb | wc -l) gói .deb custom (đã xác minh SHA256) vào rootfs"
+fi
+
+# ---------- 6d. Theme Graphite-Dark (tải trên CI, KHÔNG commit vào repo) ----------
+# Chỉ tải repo theme nhỏ (~vài MB) mỗi lần build; lỗi mạng => cảnh báo, customize.sh tự fallback
+# Adwaita-dark (và sed đổi tên theme trong cấu hình XFCE/LightDM thành đúng theme fallback).
+GRAPHITE_SRC="$WORK/graphite-src"
+rm -rf "$GRAPHITE_SRC"
+if command -v git >/dev/null 2>&1 && \
+   git clone --depth 1 https://github.com/vinceliuice/Graphite-gtk-theme.git "$GRAPHITE_SRC" \
+      > "$WORK/graphite-clone.log" 2>&1; then
+  $SUDO rm -rf "$ROOTFS/tmp/graphite"
+  $SUDO cp -a "$GRAPHITE_SRC" "$ROOTFS/tmp/graphite"
+  log "Đã nạp mã nguồn theme Graphite vào /tmp/graphite (sẽ build Graphite-Dark trong chroot)"
+else
+  log "CẢNH BÁO: không tải được Graphite-gtk-theme — build sẽ dùng theme fallback (Adwaita-dark)"
+  tail -n 5 "$WORK/graphite-clone.log" 2>/dev/null || true
 fi
 
 # ---------- 7. Chuẩn bị chroot ----------
@@ -228,6 +278,9 @@ $SUDO cp scripts/customize.sh        "$ROOTFS/tmp/bytwx/customize.sh"
 $SUDO cp config/os.env               "$ROOTFS/tmp/bytwx/os.env"
 $SUDO cp config/packages-add.txt     "$ROOTFS/tmp/bytwx/packages-add.txt"
 $SUDO cp config/packages-remove.txt  "$ROOTFS/tmp/bytwx/packages-remove.txt"
+if [ -f config/packages-optional.txt ]; then
+  $SUDO cp config/packages-optional.txt "$ROOTFS/tmp/bytwx/packages-optional.txt"
+fi
 $SUDO chroot "$ROOTFS" /bin/bash /tmp/bytwx/customize.sh
 
 # Hậu kiểm: mọi .deb custom đã nạp PHẢI được cài + apt-mark hold trong rootfs,

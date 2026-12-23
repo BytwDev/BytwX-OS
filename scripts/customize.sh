@@ -172,9 +172,10 @@ if compgen -G "/tmp/custom-debs/*.deb" > /dev/null; then
     apt-mark hold "$PKG_NAME" && log "apt-mark hold: $PKG_NAME"
   done
   # Hậu kiểm BẮT BUỘC: app BytwX mới phải thật sự có trong rootfs (thiếu => DỪNG BUILD)
+  # LƯU Ý: "bytwx-extras" là TÊN GÓI (không có binary cùng tên) — không đưa vào đây.
   for t in bytwx-center bytwx-clean bytwx-update bytwx-info bytwx-firstboot bytwx-security \
            bytwx-doctor bytwx-restore bytwx-startup bytwx-profile bytwx-uninstaller \
-           bytwx-extras bytwx-thunar-actions bytwx-spotlight-mode bytwx-ocr bytwx-boost \
+           bytwx-thunar-actions bytwx-spotlight bytwx-spotlight-mode bytwx-ocr bytwx-boost \
            bytwx-focus bytwx-nightlight bytwx-dns bytwx-wifi-qr bytwx-privacy \
            bytwx-notify-watch bytwx-shortcuts bytwx-analyze-disk bytwx-clipboard; do
     command -v "$t" >/dev/null 2>&1 || die "Thiếu công cụ BytwX '$t' sau khi cài .deb custom — kiểm tra BytwX-Packages."

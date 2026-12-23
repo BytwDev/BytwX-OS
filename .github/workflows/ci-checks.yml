@@ -1,0 +1,65 @@
+# language: yaml · file: .github/workflows/ci-checks.yml · target: GitHub Actions (ubuntu-latest)
+# CI nhanh cho mọi push/PR vào BytwX-OS (KHÔNG build ISO — bản nặng ở build-iso.yml):
+#   lint     — bash -n mọi script + kiểm tra config/os.env + tồn tại releases/v<OS_VERSION>.md
+#   security — gitleaks quét secret/token rò rỉ (CHẶN)
+
+name: CI checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    name: Kiểm tra bug / cấu hình
+    runs-on: ubuntu-latest
+    steps:
+      - name: Lấy mã nguồn
+        uses: actions/checkout@v4
+
+      - name: bash -n mọi script
+        run: |
+          set -euo pipefail
+          FAIL=0
+          while IFS= read -r -d '' f; do
+            head -n1 "$f" | grep -qE '#!.*(sh|bash)' || continue
+            bash -n "$f" || { echo "::error::bash -n FAIL: $f"; FAIL=1; }
+          done < <(find scripts config overlay -type f -print0 2>/dev/null)
+          [ "$FAIL" = "0" ] || exit 1
+          echo "bash -n OK"
+
+      - name: Kiểm tra config bắt buộc + Release Notes của phiên bản
+        run: |
+          set -euo pipefail
+          FAIL=0
+          # shellcheck source=/dev/null
+          source config/os.env
+          for v in OS_NAME OS_ID OS_VERSION BASE_ISO_URL; do
+            if [ -z "${!v:-}" ]; then echo "::error::config/os.env thiếu $v"; FAIL=1; fi
+          done
+          if [ -z "${BASE_SHA256:-}" ]; then
+            echo "::notice::BASE_SHA256 trống — build.sh sẽ tự tải sha256sums từ thư mục ISO gốc."
+          fi
+          [ -s "releases/v${OS_VERSION}.md" ] \
+            || { echo "::error::Thiếu releases/v${OS_VERSION}.md — mọi Release phải có nội dung ([Highlight][Add][Change][Fix][Remove]); xem releases/README.md"; FAIL=1; }
+          [ "$FAIL" = "0" ] || exit 1
+          echo "config OK (OS_VERSION=${OS_VERSION})"
+
+  security:
+    name: Quét bảo mật (secret rò rỉ)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Lấy mã nguồn (đủ lịch sử cho gitleaks)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Gitleaks — quét secret/token/key trong repo (CHẶN merge)
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -322,8 +322,9 @@ if ! grep -Eq -- '^(-b|-e|-eltorito-alt-boot)' "$WORK/boot-opts.txt"; then
   cat "$WORK/report.log"
   die "Cấu hình boot không có El Torito (BIOS/EFI) — xem work/boot-opts.txt"
 fi
-# Mỗi dòng là một tùy chọn riêng của xorriso -as mkisofs
-mapfile -t BOOT_OPTS < <(echo "$BOOT_OPTS_RAW")
+# output là các dòng đã viết sẵn theo cú pháp shell (vd: -V 'Linux Mint 27 Xfce 64-bit').
+# eval để shell tách đúng token + giữ nguyên khoảng trắng trong nháy, không tách từng dòng.
+eval "BOOT_OPTS=($BOOT_OPTS_RAW)"
 log "Đọc được $((${#BOOT_OPTS[@]})) tùy chọn boot từ ISO gốc"
 
 # Lưu ý v0.1: volume label giữ nguyên của Mint (đổi label mà chưa đồng bộ grub.cfg/casper có thể gãy boot).

@@ -1,0 +1,90 @@
+#!/usr/bin/env bash
+# language: bash · file: overlay/usr/local/sbin/bytwx-prune-kernels · target: rootfs
+# BytwX — giữ tối đa 2 phiên bản kernel (bản mới nhất + 1 dự phòng) để ổ 240 GB
+# không bị rác kernel tích tụ sau vài tháng cập nhật.
+# Gọi tự động sau mỗi lần apt cài/gỡ (DPkg::Post-Invoke trong
+# /etc/apt/apt.conf.d/99bytwx-prune-kernels) và có thể chạy tay: sudo bytwx-prune-kernels.
+#
+# Luật an toàn:
+#  - KHÔNG BAO GIỜ gỡ kernel đang chạy (uname -r) và kernel vừa mới boot gần nhất.
+#  - Chỉ gỡ khi có > 2 kernel; giữ 2 kernel MỚI NHẤT (không tính kernel đang chạy nếu
+#    nó là bản cũ hơn) + kernel đang chạy.
+#  - Tôn trọng apt-mark hold (không đụng gói hold).
+#  - Dùng dpkg --purge có flock chống chạy đè (khi apt gọi lặp lại trong 1 lần cài).
+set -uo pipefail
+
+log() { echo "[bytwx-prune-kernels] $*"; }
+
+LOCK=/run/bytwx-prune-kernels.lock
+exec 9>"$LOCK" 2>/dev/null || exec 9>"$LOCK" || exit 0
+flock -n 9 || exit 0
+
+command -v dpkg >/dev/null 2>&1 || exit 0
+command -v uname >/dev/null 2>&1 || exit 0
+
+RUNNING="$(uname -r)"
+# Liệt kê các gói linux-image-[unsigned-]<version> đã cài (không tính meta linux-image-generic)
+mapfile -t IMG_PKGS < <(dpkg-query -W -f='${db:Status-Abbrev} ${Package}\n' 'linux-image-*' 2>/dev/null \
+  | awk '$1 ~ /^ii/ {print $2}' | grep -Ev '^linux-image-generic(-hwe-[0-9a-z]+)?$' | sort -u)
+# X Éc các gói headers/.modules tương ứng version
+mapfile -t HDR_PKGS < <(dpkg-query -W -f='${db:Status-Abbrev} ${Package}\n' 'linux-headers-*' 'linux-modules-*' 2>/dev/null \
+  | awk '$1 ~ /^ii/ {print $2}' | sort -u)
+
+# Trích phiên bản từ tên gói image: linux-image-<ver> hoặc linux-image-unsigned-<ver>
+versions=()
+declare -A VER_PKG
+for p in "${IMG_PKGS[@]}"; do
+  v="${p#linux-image-}"
+  v="${v#unsigned-}"
+  [ -n "$v" ] || continue
+  VER_PKG[$v]="$p"
+  versions+=("$v")
+done
+[ "${#versions[@]}" -le 2 ] && exit 0
+
+# Sắp phiên bản bằng dpkg --compare-versions (chọn 2 bản MỚI NHẤT)
+top2=()
+for v in "${versions[@]}"; do
+  top2+=("$v")
+  n=${#top2[@]}
+  # sort desc bằng đệm insertion dựa trên dpkg --compare-versions
+  i=$((n-1))
+  while [ "$i" -gt 0 ]; do
+    if dpkg --compare-versions "${top2[$((i-1))]}" lt "${top2[$i]}"; then
+      tmp="${top2[$((i-1))]}"; top2[$((i-1))]="${top2[$i]}"; top2[$i]="$tmp"
+      i=$((i-1))
+    else
+      break
+    fi
+  done
+  [ ${#top2[@]} -gt 2 ] && top2=("${top2[@]:0:2}")
+done
+
+KEEP="$RUNNING ${top2[@]}"
+for v in "${versions[@]}"; do
+  skip=0
+  for k in $KEEP; do
+    [ "$v" = "$k" ] && { skip=1; break; }
+  done
+  [ "$skip" = "1" ] && continue
+  PKG="${VER_PKG[$v]}"
+  # Gói hold thì bỏ qua (an toàn tuyệt đối)
+  if apt-mark showhold 2>/dev/null | grep -qx "$PKG"; then
+    log "Bỏ qua $PKG (đang hold)"
+    continue
+  fi
+  log "Gỡ kernel cũ: $PKG (đang giữ: $KEEP)"
+  # Gỡ image + headers/modules cùng phiên bản, --force-depends? KHÔNG: dùng dpkg --purge bình thường;
+  # nếu phụ thuộc còn (meta linux-image-generic trỏ tới) thì chỉ purge các gói không bị meta giữ.
+  DP_TO_PURGE="$PKG"
+  for h in "${HDR_PKGS[@]}"; do
+    case "$h" in
+      linux-headers-"$v"|linux-headers-"$v"-*|linux-modules-"$v"|linux-modules-"$v"-*)
+        DP_TO_PURGE="$DP_TO_PURGE $h" ;;
+    esac
+  done
+  dpkg --purge $DP_TO_PURGE >/dev/null 2>&1 \
+    || dpkg --remove $DP_TO_PURGE >/dev/null 2>&1 \
+    || log "Không gỡ được $PKG (bỏ qua — autoremove sẽ xử lý sau)"
+done
+exit 0

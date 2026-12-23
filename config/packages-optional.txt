@@ -24,6 +24,14 @@ eza
 bottom
 starship
 
+# --- Phân tích dung lượng / tiện ích vặt (bytwx-analyze-disk, nén, hộp thoại) ---
+baobab
+ncdu
+imagemagick
+zip
+zenity
+sticky
+
 # --- Âm thanh PipeWire (nếu Mint 27 còn dùng PulseAudio thì gói này chỉ cảnh báo, không gỡ PulseAudio) ---
 pipewire
 wireplumber
@@ -68,9 +76,8 @@ mesa-vdpau-drivers
 vainfo
 libreoffice-gtk3
 
-# --- Màn hình: tự động xoay/cấu hình, ánh sáng đêm ---
+# --- Màn hình: tự động xoay/cấu hình (ánh sáng đêm redshift đã đưa vào packages-add) ---
 autorandr
-redshift
 
 # --- Firmware: cập nhật firmware & vi mã CPU (kho không có thì cảnh báo, bỏ qua) ---
 fwupd

@@ -39,3 +39,16 @@ fcitx5-frontend-gtk3
 # --- Tiện ích nhẹ có sẵn trong ISO ---
 flameshot
 btop
+
+# --- Tiện ích UX hằng ngày (bytwx-extras) — BytwX 0.2 ---
+# Clipboard history (Super+V), Spotlight (Alt+Space), OCR tiếng Việt, ánh sáng đêm
+xfce4-clipman-plugin
+rofi
+tesseract-ocr
+tesseract-ocr-vie
+xclip
+qrencode
+xdotool
+wmctrl
+redshift
+libnotify-bin

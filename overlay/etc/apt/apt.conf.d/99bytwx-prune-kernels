@@ -1,0 +1,4 @@
+// BytwX — gọi bytwx-prune-kernels sau mỗi lần apt cài/gỡ để giữ tối đa 2 kernel
+// (bản mới nhất + 1 dự phòng). Script tự an toàn: không gỡ kernel đang chạy,
+// không đụng gói hold, có flock chống chạy đè.
+DPkg::Post-Invoke { "[ -x /usr/local/sbin/bytwx-prune-kernels ] && /usr/local/sbin/bytwx-prune-kernels || true"; };

@@ -158,8 +158,12 @@ if [ -n "${DESKTOP_DIR:-}" ] && [ -d "$DESKTOP_DIR" ]; then
   copy_if_nonempty "$DESKTOP_DIR/cursors"       "$ROOTFS/usr/share/icons"
   # Bố cục taskbar (win11 / win11-docklike / traditional) cho bytwx-layout + customize.sh
   copy_if_nonempty "$DESKTOP_DIR/layouts"       "$ROOTFS/usr/share/bytwx/layouts"
-  # Cấu hình picom (hiệu ứng tùy chọn, mặc định TẮT)
-  if [ -s "$DESKTOP_DIR/configs/picom.conf" ]; then
+  # Cấu hình picom: 3 preset hiệu ứng (smooth/blur + bản compat cho picom cũ)
+  if [ -d "$DESKTOP_DIR/configs/picom" ]; then
+    $SUDO mkdir -p "$ROOTFS/etc/xdg/bytwx/picom"
+    $SUDO rsync -a "$DESKTOP_DIR/configs/picom/" "$ROOTFS/etc/xdg/bytwx/picom/"
+    log "  đã cài: configs/picom/*.conf -> /etc/xdg/bytwx/picom/"
+  elif [ -s "$DESKTOP_DIR/configs/picom.conf" ]; then
     $SUDO install -D -m 0644 "$DESKTOP_DIR/configs/picom.conf" "$ROOTFS/etc/xdg/bytwx/picom.conf"
     log "  đã cài: configs/picom.conf -> /etc/xdg/bytwx/picom.conf"
   fi
@@ -195,7 +199,13 @@ if [ -n "${DESKTOP_DIR:-}" ] && [ -d "$DESKTOP_DIR" ]; then
     usr/share/bytwx/layouts/win11.xml \
     usr/share/bytwx/layouts/win11-docklike.xml \
     usr/share/bytwx/layouts/traditional.xml \
-    etc/xdg/bytwx/picom.conf \
+    etc/xdg/bytwx/picom/smooth.conf \
+    etc/xdg/bytwx/picom/smooth-compat.conf \
+    etc/xdg/bytwx/picom/blur.conf \
+    etc/xdg/bytwx/picom/blur-compat.conf \
+    etc/skel/.config/Thunar/uca.xml \
+    etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/keyboard.xml \
+    etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/pointers.xml \
     usr/local/bin/bytwx-desktop-fallback \
     usr/local/bin/bytwx-layout \
     usr/local/bin/bytwx-effects \

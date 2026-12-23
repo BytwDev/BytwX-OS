@@ -1,0 +1,7 @@
+# BytwX — loại trừ chuột/bàn phím USB khỏi autosuspend
+# (tránh khựng nửa giây khi vừa đụng lại vào thiết bị không dây)
+# bInterfaceClass 03 = HID (chuột/bàn phím); 03 subclass 01 protocol 01/02 = boot mouse/keyboard.
+ACTION=="add|change", SUBSYSTEM=="usb", ATTR{bInterfaceClass}=="03", ATTR{power/control}="on", ATTR{power/autosuspend}="-1"
+# Bàn phím/chuột qua usbhid (trường hợp device-level không nhận):
+ACTION=="add|change", SUBSYSTEM=="usb", ATTR{bInterfaceClass}=="03", ATTR{bInterfaceProtocol}=="01", ATTR{power/control}="on"
+ACTION=="add|change", SUBSYSTEM=="usb", ATTR{bInterfaceClass}=="03", ATTR{bInterfaceProtocol}=="02", ATTR{power/control}="on"

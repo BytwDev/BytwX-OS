@@ -146,13 +146,15 @@ done
 CORE_MISSING=""
 for p in zram-tools fonts-inter fonts-noto-color-emoji fonts-jetbrains-mono \
          language-pack-vi language-pack-gnome-vi fcitx5 fcitx5-unikey fcitx5-frontend-gtk3 \
-         flameshot btop sassc clamav ufw apparmor timeshift earlyoom power-profiles-daemon; do
+         flameshot btop sassc clamav ufw apparmor timeshift earlyoom power-profiles-daemon \
+  xfce4-clipman-plugin rofi tesseract-ocr tesseract-ocr-vie xclip qrencode xdotool wmctrl \
+  redshift libnotify-bin; do
   dpkg -s "$p" >/dev/null 2>&1 || CORE_MISSING="$CORE_MISSING $p"
 done
 if [ -n "$CORE_MISSING" ]; then
   die "thiếu gói lõi của BytwX 0.2:$CORE_MISSING — dừng build."
 fi
-log "Hậu kiểm gói lõi OK (zram, font, tiếng Việt, fcitx5, flameshot, btop, earlyoom, ppd, bảo mật)"
+log "Hậu kiểm gói lõi OK (zram, font, tiếng Việt, fcitx5, flameshot, btop, earlyoom, ppd, bảo mật, tiện ích UX)"
 
 # ==========================================================================
 # 3) Gói .deb tự build từ BytwX-Packages + apt-mark hold
@@ -167,6 +169,15 @@ if compgen -G "/tmp/custom-debs/*.deb" > /dev/null; then
     PKG_NAME="$(dpkg-deb -f "$f" Package)"
     apt-mark hold "$PKG_NAME" && log "apt-mark hold: $PKG_NAME"
   done
+  # Hậu kiểm BẮT BUỘC: app BytwX mới phải thật sự có trong rootfs (thiếu => DỪNG BUILD)
+  for t in bytwx-center bytwx-clean bytwx-update bytwx-info bytwx-firstboot bytwx-security \
+           bytwx-doctor bytwx-restore bytwx-startup bytwx-profile bytwx-uninstaller \
+           bytwx-extras bytwx-thunar-actions bytwx-spotlight-mode bytwx-ocr bytwx-boost \
+           bytwx-focus bytwx-nightlight bytwx-dns bytwx-wifi-qr bytwx-privacy \
+           bytwx-notify-watch bytwx-shortcuts bytwx-analyze-disk bytwx-clipboard; do
+    command -v "$t" >/dev/null 2>&1 || die "Thiếu công cụ BytwX '$t' sau khi cài .deb custom — kiểm tra BytwX-Packages."
+  done
+  log "Hậu kiểm công cụ BytwX OK (25 lệnh trong /usr/bin)"
 fi
 
 # ==========================================================================
@@ -228,6 +239,28 @@ for itheme in Fluent-dark Fluent; do
     done
   done
 done
+
+# --- 4a-2) CSS hiệu ứng nhỏ cho Fluent (BytwX 0.2): chuyển màu mượt khi hover/gạt nút
+#           + thanh chỉ báo cửa sổ đang mở trên taskbar kiểu Win 11 (đường gạch dưới màu accent).
+#           Chỉ thêm khi chưa có (marker), không đụng phần CSS gốc của theme.
+for th in Fluent-Dark Fluent-Light; do
+  cssf="/usr/share/themes/$th/gtk-3.0/gtk.css"
+  [ -f "$cssf" ] || continue
+  grep -q 'BytwX-effects-css' "$cssf" && continue
+  cat >> "$cssf" <<'BYTWXCSS'
+
+/* --- BytwX-effects-css (begin) --- */
+button { transition: all 120ms ease-out; }
+switch, checkbutton, notebook tab { transition: all 120ms ease-out; }
+combobox button, entry { transition: all 120ms ease-out; }
+/* Thanh chỉ báo cửa sổ đang mở trên taskbar kiểu Win 11 */
+.xfce4-panel button:checked, .tasklist button:checked {
+  box-shadow: inset 0 -2px 0 #4cc2ff;
+}
+/* --- BytwX-effects-css (end) --- */
+BYTWXCSS
+done
+log "  CSS hiệu ứng Fluent (hover mượt + chỉ báo taskbar) đã thêm"
 
 # --- 4c) Con trỏ BytwX (chuyển từ bộ con trỏ Windows của Bytw, build.sh chép vào /usr/share/icons) ---
 if [ -f "/usr/share/icons/${CURSOR_THEME}/cursor.theme" ] && [ -d "/usr/share/icons/${CURSOR_THEME}/cursors" ]; then

@@ -1,0 +1,8 @@
+# BytwX — scheduler I/O tối ưu cho SSD/NVMe và HDD
+# SSD SATA và NVMe: "none" (không xếp hàng thừa, giảm độ trễ, đỡ tốn CPU)
+# HDD quay: "mq-deadline" (cân bằng đọc/ghi, tránh đói tiến trình)
+ACTION=="add|change", KERNEL=="sd[a-z]*", ATTR{queue/rotational}=="0", ATTR{queue/scheduler}="none"
+ACTION=="add|change", KERNEL=="sd[a-z]*", ATTR{queue/rotational}=="1", ATTR{queue/scheduler}="mq-deadline"
+ACTION=="add|change", KERNEL=="nvme[0-9]*n[0-9]*", ATTR{queue/scheduler}="none"
+# Giảm entropy giả từ ổ đĩa (kernel đã có RDRAND/CRNG, không cần trộn I/O vào pool)
+ACTION=="add|change", KERNEL=="sd[a-z]*|nvme[0-9]*n[0-9]*", ATTR{queue/add_random}="0"

@@ -1,16 +1,11 @@
 # config/packages-optional.txt — gói CÀI TỪNG GÓI, thiếu gói nào chỉ cảnh báo (không gãy build).
 # Dùng cho gói có tên thay đổi giữa các bản Ubuntu/Mint hoặc không bắt buộc 100%.
 # customize.sh cài từng dòng bằng apt-get install -y --no-install-recommends; gói nào lỗi => log CẢNH BÁO.
-# Sau khi cài, customize.sh vẫn hậu kiểm danh sách gói LÕI bên dưới (thiếu => dừng build).
+# Sau khi cài, customize.sh vẫn hậu kiểm danh sách gói LÕI bên trên (thiếu => dừng build).
 
-# --- Giao diện: icon + font + con trỏ + theme ---
-papirus-icon-theme
-fonts-inter
+# --- Giao diện: font bổ sung + con trỏ dự phòng ---
 fonts-noto
 fonts-noto-core
-fonts-noto-color-emoji
-fonts-jetbrains-mono
-bibata-cursor-theme
 dmz-cursor-theme
 
 # --- Tiếng Việt: frontend bộ gõ cho mọi toolkit + kiểm tra chính tả ---
@@ -21,13 +16,63 @@ fcitx5-frontend-qt5
 fcitx5-frontend-qt6
 hunspell-vi
 
-# --- Tiện ích nhẹ cài sẵn ---
-flameshot
-warpinator
-btop
+# --- Tiện ích nhẹ cài sẵn (nếu kho có) ---
 ripgrep
 fd-find
 bat
 eza
 bottom
 starship
+
+# --- Âm thanh PipeWire (nếu Mint 27 còn dùng PulseAudio thì gói này chỉ cảnh báo, không gỡ PulseAudio) ---
+pipewire
+wireplumber
+
+# --- Hiệu ứng đồ họa & dock tùy chọn (bật/tắt bằng bytwx-effects, bytwx-layout) ---
+picom
+xfce4-docklike-plugin
+
+# --- Qt theo giao diện GTK (Fluent) + tự giãn theo DPI ---
+qt5-gtk-platformtheme
+qt6-gtk-platformtheme
+
+# --- Ổ đĩa: định dạng & kiểm tra đĩa (exFAT, NTFS, Btrfs, XFS, 7z, GUI Disks) ---
+exfatprogs
+ntfs-3g
+dosfstools
+btrfs-progs
+xfsprogs
+nvme-cli
+p7zip-full
+7zip
+unzip
+gnome-disk-utility
+
+# --- Ảnh & đa phương tiện: thumbnail HEIC/HEIF, WebP, RAW; codec video ---
+tumbler
+tumbler-plugins-extra
+heif-gdk-pixbuf
+heif-thumbnailer
+webp-pixbuf-loader
+raw-thumbnailer
+gstreamer1.0-libav
+gstreamer1.0-plugins-good
+gstreamer1.0-plugins-bad
+thunar-archive-plugin
+file-roller
+
+# --- GPU: giải mã video phần cứng + công cụ kiểm tra ---
+intel-media-va-driver
+mesa-va-drivers
+mesa-vdpau-drivers
+vainfo
+libreoffice-gtk3
+
+# --- Màn hình: tự động xoay/cấu hình, ánh sáng đêm ---
+autorandr
+redshift
+
+# --- Firmware: cập nhật firmware & vi mã CPU (kho không có thì cảnh báo, bỏ qua) ---
+fwupd
+amd64-microcode
+intel-microcode

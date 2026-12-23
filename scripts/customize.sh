@@ -1,16 +1,20 @@
 #!/usr/bin/env bash
 # language: bash · file: scripts/customize.sh · target: chạy BÊN TRONG chroot do build.sh tạo (quyền root)
 # BytwX 0.2 — tùy biến hệ thống trong chroot:
-#   1) Branding an toàn: os-release (etc + usr/lib), lsb-release, issue, issue.net, motd, .desktop
+#   1) Branding an toàn: os-release (etc + usr/lib) bằng cách GHI ĐÈ ĐÚNG KHÓA (không trùng khóa),
+#      lsb-release, issue, issue.net, motd, .desktop
 #   2) Gói APT: bắt buộc (packages-add), gỡ (packages-remove), tùy chọn từng gói (packages-optional)
 #   3) Gói .deb tự build (BytwX-Packages) + apt-mark hold
-#   4) Theme Graphite-Dark + icon Papirus-Dark + font Inter/JetBrains Mono + con trỏ Bibata (có fallback)
-#   5) zram (zstd) + sysctl bộ nhớ + sysctl bảo mật (mở rộng)
-#   6) Tối ưu SSD/log: fstrim.timer, journald 150 MB, tắt dịch vụ thừa, bật UFW + AppArmor
+#   4) Giao diện Fluent tối kiểu Windows 11: theme Fluent-Dark/Light (+ symlink BytwX-Fluent-*),
+#      icon Fluent-dark (giữ Fluent làm bản sáng), con trỏ BytwX-Cursor-Dark chuyển từ bộ Windows,
+#      font Inter/JetBrains Mono, gtk-4.0 symlink cho libadwaita, Qt theo GTK (gtk3)
+#   5) zram (zstd) + sysctl bộ nhớ (dirty_ratio=10, inotify, BBR+fq) + sysctl bảo mật
+#   6) Tối ưu SSD/log: fstrim.timer, journald 150 MB, EarlyOOM, power-profiles-daemon,
+#      tắt dịch vụ thừa, bật UFW + AppArmor, GRUB menu 3 giây
 #   7) Tiếng Việt + giờ Hà Nội: múi giờ Asia/Ho_Chi_Minh (kể cả TZ trong /etc/environment),
 #      fcitx5-unikey (profile + phím Ctrl+Space + env + autostart), Starship prompt
 #   7b) Cắt bớt ngôn ngữ: chỉ giữ Anh, Việt + 6 ngôn ngữ (Pháp, Đức, Tây Ban Nha, Nhật, Hàn, Trung giản thể)
-#   8) Plymouth theme BytwX (có fallback an toàn) + icon cache + dọn dẹp
+#   8) Plymouth theme BytwX (logo BytwX trên nền đen) + icon cache + dọn dẹp
 
 set -euo pipefail
 
@@ -25,44 +29,59 @@ OS_REPO_URL="${OS_REPO_URL:-https://github.com/BytwDev/BytwX-OS}"
 
 log() { echo "[bytwx-chroot] $*"; }
 warn() { echo "[bytwx-chroot][CẢNH BÁO] $*" >&2; }
+die() { echo "[bytwx-chroot][LỖI] $*" >&2; exit 1; }
 
 [ "$(id -u)" = 0 ] || { echo "customize.sh phải chạy dưới root (bên trong chroot)"; exit 1; }
 export DEBIAN_FRONTEND=noninteractive
 
 # ==========================================================================
-# 1) Branding an toàn
+# 1) Branding an toàn — ghi đè TỪNG KHÓA trong os-release (không nối trùng khóa)
 # ==========================================================================
-# KHÔNG thay nguyên file os-release: chỉ nối khối override vào cuối (giá trị sau ghi đè),
-# giữ VERSION_ID / VERSION_CODENAME / UBUNTU_CODENAME / ID_LIKE của Mint cho APT + công cụ Mint.
+# Giữ VERSION_ID / UBUNTU_CODENAME gốc của Mint cho APT + công cụ Mint; chỉ thay các khóa
+# định danh. Mỗi khóa chỉ xuất hiện ĐÚNG MỘT LẦN (khóa cũ bị lọc bỏ, khối mới nối vào cuối).
 brand_os_release() {
-  local f="$1"
+  local f="$1" tmp new
   [ -f "$f" ] || return 0
-  if grep -q "^ID=${OS_ID}$" "$f"; then
+  if grep -qx "ID=${OS_ID}" "$f" && grep -qx "PRETTY_NAME=\"${OS_NAME} ${OS_VERSION}\"" "$f"; then
     return 0
   fi
   [ -f "${f}.mint-original" ] || cp "$f" "${f}.mint-original"
-  cat >> "$f" <<EOF
-
-# --- BytwX branding (append-override: giá trị sau ghi đè giá trị trước) ---
+  tmp="$(mktemp)"
+  cat > "$tmp" <<EOF
 NAME="${OS_NAME}"
-ID="${OS_ID}"
+ID=${OS_ID}
 ID_LIKE="ubuntu debian"
+PRETTY_NAME="${OS_NAME} ${OS_VERSION}"
 VERSION="${OS_VERSION} (Adrien)"
 VERSION_CODENAME=adrien
-UBUNTU_CODENAME=resolute
-PRETTY_NAME="${OS_NAME} ${OS_VERSION}"
 HOME_URL="${OS_REPO_URL}"
 SUPPORT_URL="${OS_REPO_URL}"
 BUG_REPORT_URL="${OS_REPO_URL}/issues"
 PRIVACY_POLICY_URL="${OS_REPO_URL}"
 EOF
+  # Lọc bỏ mọi dòng trong file gốc có khóa trùng với khối override, rồi nối khối override vào cuối
+  new="$(mktemp)"
+  awk '
+    NR == FNR { split($0, a, "="); over[a[1]] = 1; next }
+    {
+      if (match($0, /^[A-Za-z_][A-Za-z0-9_]*=/)) {
+        k = substr($0, 1, RLENGTH - 1)
+        if (k in over) next
+      }
+      print
+    }
+  ' "$tmp" "$f" > "$new"
+  cat "$tmp" >> "$new"
+  mv "$new" "$f"
+  rm -f "$tmp"
 }
 brand_os_release /etc/os-release
 brand_os_release /usr/lib/os-release
 log "os-release: $(grep '^PRETTY_NAME=' /etc/os-release | tail -n1)"
 
 if [ -f /etc/lsb-release ]; then
-  sed -i "s/^DISTRIB_DESCRIPTION=.*/DISTRIB_DESCRIPTION=\"${OS_NAME} ${OS_VERSION}\"/" /etc/lsb-release || true
+  sed -i -e "s/^DISTRIB_DESCRIPTION=.*/DISTRIB_DESCRIPTION=\"${OS_NAME} ${OS_VERSION}\"/" \
+         -e "s/^DISTRIB_ID=.*/DISTRIB_ID=${OS_NAME}/" /etc/lsb-release || true
 fi
 
 # issue / issue.net / motd
@@ -72,8 +91,9 @@ cat > /etc/motd <<EOF
 
   ${OS_NAME} ${OS_VERSION}  —  Linux Mint 27 "Adrien" XFCE remaster
   ------------------------------------------------------------------
-  bytwx-info      thông tin hệ thống (kernel, RAM, zram, CPU, ổ đĩa)
-  bytwx-center    trung tâm vận hành (cài app, dịch vụ, cập nhật, Timeshift)
+  bytwx-info      thông tin hệ thống (kernel, GPU, RAM, zram, SSD, mạng)
+  bytwx-update    cập nhật hợp nhất (gói BytwX, APT, Flatpak, firmware, ClamAV)
+  bytwx-center    trung tâm vận hành (thiết bị, gói việc làm, dịch vụ, Timeshift)
   bytwx-security  quét virus, tường lửa, AppArmor
   bytwx-clean     dọn rác 1 chạm
   bytwx-firstboot thiết lập ban đầu (chạy 1 lần sau khi cài)
@@ -122,18 +142,17 @@ for p in "${OPT_PKGS[@]}"; do
   fi
 done
 
-# Hậu kiểm gói lõi — thiếu là DỪNG BUILD (không phát hành ISO thiếu tiếng Việt/theme/icon)
+# Hậu kiểm gói lõi — thiếu là DỪNG BUILD (không phát hành ISO thiếu tiếng Việt/theme/icon/tối ưu)
 CORE_MISSING=""
-for p in papirus-icon-theme fonts-inter fonts-noto-color-emoji fonts-jetbrains-mono \
+for p in zram-tools fonts-inter fonts-noto-color-emoji fonts-jetbrains-mono \
          language-pack-vi language-pack-gnome-vi fcitx5 fcitx5-unikey fcitx5-frontend-gtk3 \
-         flameshot btop sassc clamav ufw apparmor timeshift; do
+         flameshot btop sassc clamav ufw apparmor timeshift earlyoom power-profiles-daemon; do
   dpkg -s "$p" >/dev/null 2>&1 || CORE_MISSING="$CORE_MISSING $p"
 done
 if [ -n "$CORE_MISSING" ]; then
-  log "LỖI: thiếu gói lõi của BytwX 0.2:$CORE_MISSING — dừng build."
-  exit 1
+  die "thiếu gói lõi của BytwX 0.2:$CORE_MISSING — dừng build."
 fi
-log "Hậu kiểm gói lõi OK (icon, font, tiếng Việt, fcitx5, flameshot, btop, bảo mật)"
+log "Hậu kiểm gói lõi OK (zram, font, tiếng Việt, fcitx5, flameshot, btop, earlyoom, ppd, bảo mật)"
 
 # ==========================================================================
 # 3) Gói .deb tự build từ BytwX-Packages + apt-mark hold
@@ -151,43 +170,74 @@ if compgen -G "/tmp/custom-debs/*.deb" > /dev/null; then
 fi
 
 # ==========================================================================
-# 4) Theme / icon / font / con trỏ (có fallback nếu thiếu)
+# 4) Giao diện Fluent (Windows 11-style): theme, icon, con trỏ, font, gtk-4.0
 # ==========================================================================
-THEME="Graphite-Dark"
-ICON_THEME="Papirus-Dark"
-CURSOR_THEME="Bibata-Modern-Ice"
+THEME="BytwX-Fluent-Dark"
+THEME_LIGHT="BytwX-Fluent-Light"
+ICON_THEME="Fluent-dark"
+ICON_THEME_LIGHT="Fluent"
+CURSOR_THEME="BytwX-Cursor-Dark"
 FONT="Inter 10"
 FONT_BOLD="Inter Bold 10"
 MONO_FONT="JetBrains Mono 10"
 TERM_FONT="JetBrains Mono 11"
 
-# Graphite-Dark: source được build.sh chép vào /tmp/graphite (CI checkout vinceliuice/Graphite-gtk-theme)
-if [ -f /tmp/graphite/install.sh ]; then
-  log "Cài theme Graphite-Dark (tông xám than, bo rimless)..."
-  if bash /tmp/graphite/install.sh -d /usr/share/themes -t default -c dark -s standard \
-        --tweaks darker rimless > /tmp/graphite-install.log 2>&1; then
-    # install.sh có cài kèm app "gnome-theme-switcher" của upstream — không cần cho BytwX
-    rm -f /usr/bin/gnome-theme-switcher /usr/share/applications/org.gnome.GTK4ThemeSwitcher.desktop || true
-    log "  Graphite-Dark đã cài"
-  else
-    warn "install.sh Graphite lỗi — xem log, sẽ fallback theme"
-    tail -n 15 /tmp/graphite-install.log || true
-  fi
+# --- 4a) Theme Fluent: build Fluent-Dark + Fluent-Light từ /tmp/fluent-gtk (build.sh tải về) ---
+# Không fallback im lặng: thiếu theme Fluent là DỪNG BUILD vì giao diện là bộ nhận diện BytwX.
+[ -f /tmp/fluent-gtk/install.sh ] || die "Thiếu /tmp/fluent-gtk/install.sh — build.sh chưa nạp mã nguồn Fluent-gtk-theme."
+log "Đang build theme Fluent-Dark + Fluent-Light (cần sassc)..."
+if ! bash /tmp/fluent-gtk/install.sh -d /usr/share/themes -n Fluent -c dark light -s standard \
+      > /tmp/fluent-gtk-install.log 2>&1; then
+  tail -n 25 /tmp/fluent-gtk-install.log || true
+  die "install.sh của Fluent-gtk-theme lỗi (xem log phía trên)."
 fi
-if [ ! -d /usr/share/themes/Graphite-Dark ]; then
-  warn "Không có /usr/share/themes/Graphite-Dark — fallback Adwaita-dark"
-  THEME="Adwaita-dark"
-  FONT_BOLD="Sans Bold 10"
+# install.sh của upstream có thể cài kèm tiện ích "gnome-theme-switcher" cho GNOME — không cần cho XFCE
+rm -f /usr/bin/gnome-theme-switcher /usr/share/applications/org.gnome.GTK4ThemeSwitcher.desktop || true
+[ -d /usr/share/themes/Fluent-Dark ] && [ -f /usr/share/themes/Fluent-Dark/gtk-3.0/gtk.css ] \
+  || { tail -n 25 /tmp/fluent-gtk-install.log || true; die "Không thấy /usr/share/themes/Fluent-Dark sau khi build."; }
+# Tên BytwX trỏ tới theme Fluent (xfce-settings/slick-greeter dùng BytwX-Fluent-Dark)
+ln -sfn Fluent-Dark /usr/share/themes/BytwX-Fluent-Dark
+if [ -d /usr/share/themes/Fluent-Light ]; then
+  ln -sfn Fluent-Light /usr/share/themes/BytwX-Fluent-Light
+else
+  warn "Không thấy Fluent-Light — nút 'Sáng' trong bytwx-layout sẽ báo lỗi (vẫn dùng tối mặc định)."
 fi
+log "  Fluent-Dark (/usr/share/themes/Fluent-Dark ← BytwX-Fluent-Dark) đã sẵn sàng"
 
-if [ ! -d /usr/share/icons/Papirus-Dark ]; then
-  warn "Không có Papirus-Dark — fallback Adwaita"
-  ICON_THEME="Adwaita"
+# --- 4b) Icon Fluent: Fluent (sáng), Fluent-dark (tối), bỏ Fluent-light để ISO gọn ---
+[ -f /tmp/fluent-icon/install.sh ] || die "Thiếu /tmp/fluent-icon/install.sh — build.sh chưa nạp mã nguồn Fluent-icon-theme."
+log "Đang cài icon Fluent (standard)..."
+if ! bash /tmp/fluent-icon/install.sh -d /usr/share/icons standard > /tmp/fluent-icon-install.log 2>&1; then
+  tail -n 25 /tmp/fluent-icon-install.log || true
+  die "install.sh của Fluent-icon-theme lỗi (xem log phía trên)."
 fi
-if [ ! -d "/usr/share/icons/${CURSOR_THEME}" ]; then
+rm -rf /usr/share/icons/Fluent-light /usr/share/icons/.Fluent-light-base
+[ -d /usr/share/icons/Fluent-dark ] && [ -d /usr/share/icons/Fluent ] \
+  || { tail -n 25 /tmp/fluent-icon-install.log || true; die "Không thấy /usr/share/icons/Fluent-dark (hoặc Fluent) sau khi cài."; }
+log "  Icon: Fluent-dark (tối, mặc định) + Fluent (sáng) — đã bỏ Fluent-light"
+
+# Logo/thương hiệu BytwX trong hicolor phải thắng icon trùng tên của Fluent (distributor-logo, start-here...)
+for itheme in Fluent-dark Fluent; do
+  for sz in 32x32 48x48 64x64 128x128 256x256 512x512; do
+    src="/usr/share/icons/hicolor/$sz/apps"
+    [ -d "$src" ] || continue
+    [ -L "/usr/share/icons/$itheme/$sz" ] && continue
+    mkdir -p "/usr/share/icons/$itheme/$sz/apps"
+    for n in bytwx-logo distributor-logo start-here xfce4-logo linuxmint-logo linuxmint-logo-ring linuxmint-logo-badge; do
+      [ -f "$src/$n.png" ] && cp -f "$src/$n.png" "/usr/share/icons/$itheme/$sz/apps/$n.png" || true
+    done
+  done
+done
+
+# --- 4c) Con trỏ BytwX (chuyển từ bộ con trỏ Windows của Bytw, build.sh chép vào /usr/share/icons) ---
+if [ -f "/usr/share/icons/${CURSOR_THEME}/cursor.theme" ] && [ -d "/usr/share/icons/${CURSOR_THEME}/cursors" ]; then
+  log "  Con trỏ ${CURSOR_THEME} đã có"
+else
   warn "Không có ${CURSOR_THEME} — fallback DMZ-White/Adwaita"
   if [ -d /usr/share/icons/DMZ-White ]; then CURSOR_THEME="DMZ-White"; else CURSOR_THEME="Adwaita"; fi
 fi
+
+# --- 4d) Font: kiểm tra Inter / JetBrains Mono (có fallback rõ ràng) ---
 if command -v fc-list >/dev/null 2>&1 && ! fc-list 2>/dev/null | grep -qi 'Inter'; then
   warn "Không thấy font Inter — fallback Noto Sans"
   FONT="Noto Sans 10"; FONT_BOLD="Noto Sans Bold 10"
@@ -207,8 +257,13 @@ for cfg in /etc/skel/.config /home/*/.config; do
   for f in "$cfg"/xfce4/xfconf/xfce-perchannel-xml/*.xml; do
     [ -f "$f" ] || continue
     sed -i \
+      -e "s/BytwX-Fluent-Dark/${THEME}/g" \
+      -e "s/BytwX-Fluent-Light/${THEME}/g" \
       -e "s/Graphite-Dark/${THEME}/g" \
+      -e "s/Fluent-dark/${ICON_THEME}/g" \
       -e "s/Papirus-Dark/${ICON_THEME}/g" \
+      -e "s/BytwX-Cursor-Dark/${CURSOR_THEME}/g" \
+      -e "s/BytwX-Cursor-Light/${CURSOR_THEME}/g" \
       -e "s/Bibata-Modern-Ice/${CURSOR_THEME}/g" \
       -e "s/Inter Bold 10/${FONT_BOLD}/g" \
       -e "s/\"Inter 10\"/\"${FONT}\"/g" \
@@ -220,7 +275,30 @@ for cfg in /etc/skel/.config /home/*/.config; do
   fi
 done
 
-# LightDM slick-greeter: đồng bộ theme/cursor/font (nếu file do Desktop chép vào)
+# GTK4 / libadwaita: symlink assets + gtk.css + gtk-dark.css vào ~/.config/gtk-4.0
+# (không dùng cờ -l của install.sh vì lệnh đó chỉ ghi vào HOME lúc build)
+GTK4_SRC="/usr/share/themes/${THEME}/gtk-4.0"
+if [ -d "$GTK4_SRC" ]; then
+  link_gtk4() {
+    local home="$1" owner="${2:-}" g4="$1/.config/gtk-4.0" f
+    [ -d "$home" ] || return 0
+    mkdir -p "$g4"
+    for f in assets gtk.css gtk-dark.css; do
+      [ -e "$GTK4_SRC/$f" ] && ln -sfn "$GTK4_SRC/$f" "$g4/$f"
+    done
+    if [ -n "$owner" ]; then chown -R "$owner" "$g4" 2>/dev/null || true; fi
+  }
+  [ -d /etc/skel ] && link_gtk4 /etc/skel
+  for h in /home/*; do
+    [ -d "$h" ] || continue
+    link_gtk4 "$h" "$(stat -c '%u:%g' "$h")"
+  done
+  log "  Đã tạo symlink GTK4 (libadwaita) cho /etc/skel + /home/*"
+else
+  warn "Không thấy $GTK4_SRC — bỏ qua symlink GTK4"
+fi
+
+# LightDM slick-greeter: đồng bộ theme/icon/cursor/font (nếu file do Desktop chép vào)
 if [ -f /etc/lightdm/slick-greeter.conf ]; then
   sed -i \
     -e "s/^theme-name=.*/theme-name=${THEME}/" \
@@ -242,7 +320,7 @@ ALGO=zstd
 PERCENT=50
 PRIORITY=100
 EOF
-  if [ -f /lib/systemd/system/zramswap.service ]; then
+  if [ -f /lib/systemd/system/zramswap.service ] || [ -f /usr/lib/systemd/system/zramswap.service ]; then
     systemctl enable zramswap.service >/dev/null 2>&1 || true
   else
     warn "không thấy zramswap.service — kiểm tra lại gói zram-tools"
@@ -251,28 +329,40 @@ else
   warn "BỎ QUA zram: zram-tools chưa được cài"
 fi
 
-log "Ghi /etc/sysctl.d/99-bytwx.conf (tối ưu zram + SSD)"
+log "Ghi /etc/sysctl.d/99-bytwx.conf (tối ưu zram + SSD + inotify + BBR)"
 cat > /etc/sysctl.d/99-bytwx.conf <<'EOF'
-# BytwX — tối ưu bộ nhớ cho máy ít RAM, đi cùng zram + SSD
+# BytwX — tối ưu hệ thống cho máy ít RAM (8 GB), SSD/NVMe, mạng 4G/WiFi, IDE
 # page-cluster=0       : không gộp trang khi swap vào zram (nén theo trang, truy cập nhanh hơn)
 vm.page-cluster = 0
 # swappiness=150       : chủ động swap vào zram (zram rẻ hơn đĩa; kernel >= 5.8 cho phép tới 200)
 vm.swappiness = 150
 # vfs_cache_pressure=60: giữ cache inode/dentry lâu hơn một chút cho XFCE mượt, không giữ quá lâu
 vm.vfs_cache_pressure = 60
-# Ghi đĩa theo lô vừa phải — giảm giật khi copy file lớn, vẫn bảo vệ dữ liệu
+# Ghi đĩa theo lô vừa phải — giảm giật khi copy file lớn, vẫn bảo vệ dữ liệu (dirty_ratio=10)
 vm.dirty_background_ratio = 5
-vm.dirty_ratio = 15
+vm.dirty_ratio = 10
+# Hạn mức inotify đủ cho IDE / watcher (VS Code, node, Flatpak) — vẫn có trần giới hạn
+fs.inotify.max_user_watches = 524288
+fs.inotify.max_user_instances = 1024
+# Mạng: BBR + fq giảm nghẽn trên đường truyền yếu (4G / WiFi)
+net.core.default_qdisc = fq
+net.ipv4.tcp_congestion_control = bbr
 EOF
-# Tinh chỉnh bảo mật đã nằm trong overlay/etc/sysctl.d/99-bytwx-security.conf (build.sh chép sẵn)
+# Tinh chỉnh bảo mật nằm trong overlay/etc/sysctl.d/99-bytwx-security.conf (build.sh chép sẵn);
+# nếu vì lý do nào đó overlay chưa tới rootfs thì ghi bù ĐÚNG bộ khóa như bytwx-hardening-setup.
 if [ ! -f /etc/sysctl.d/99-bytwx-security.conf ]; then
+  warn "Thiếu overlay 99-bytwx-security.conf — ghi bù bộ khóa bảo mật mặc định"
   cat > /etc/sysctl.d/99-bytwx-security.conf <<'EOF'
 # BytwX — tinh chỉnh bảo mật cơ bản (an toàn cho máy bàn cá nhân)
+# Ẩn địa chỉ kernel và hạn chế đọc dmesg
 kernel.kptr_restrict = 2
 kernel.dmesg_restrict = 1
+# Tắt nạp module kexec sau khi boot — giảm bề mặt tấn công
 kernel.kexec_load_disabled = 1
+# ASLR đầy đủ + không ghi core dump của tiến trình setuid
 kernel.randomize_va_space = 2
 fs.suid_dumpable = 0
+# Chống SYN flood + chống giả mạo nguồn + không nhận/gửi chuyển hướng ICMP + log gói lạ
 net.ipv4.tcp_syncookies = 1
 net.ipv4.tcp_rfc1337 = 1
 net.ipv4.icmp_echo_ignore_broadcasts = 1
@@ -291,16 +381,25 @@ net.ipv4.conf.all.log_martians = 1
 net.ipv4.conf.default.log_martians = 1
 net.ipv6.conf.all.accept_redirects = 0
 net.ipv6.conf.default.accept_redirects = 0
+# Bảo vệ hardlink/symlink và ptrace (Yama)
 fs.protected_hardlinks = 1
 fs.protected_symlinks = 1
 kernel.yama.ptrace_scope = 1
+# Hạn mức inotify đủ cho IDE / watcher (VS Code, node, Flatpak) — vẫn có trần giới hạn
+fs.inotify.max_user_watches = 524288
+fs.inotify.max_user_instances = 1024
+# Mạng: BBR + fq giảm nghẽn trên đường truyền yếu (4G / WiFi)
+net.core.default_qdisc = fq
+net.ipv4.tcp_congestion_control = bbr
 EOF
 fi
+# Trong chroot chưa có đủ module mạng (BBR) — lỗi sysctl ở đây không được làm gãy build;
+# các khóa sẽ được kernel nạp lại đầy đủ ở lần khởi động thật (systemd-sysctl).
 sysctl -p /etc/sysctl.d/99-bytwx.conf >/dev/null 2>&1 || true
 sysctl -p /etc/sysctl.d/99-bytwx-security.conf >/dev/null 2>&1 || true
 
 # ==========================================================================
-# 6) Tối ưu SSD/log + dịch vụ nền + UFW mặc định
+# 6) Tối ưu SSD/log + dịch vụ nền + UFW/AppArmor + EarlyOOM + PPD + GRUB
 # ==========================================================================
 # Giới hạn log journald (nếu overlay chưa có thì ghi bù)
 if [ ! -f /etc/systemd/journald.conf.d/99-bytwx.conf ]; then
@@ -324,6 +423,22 @@ else
   warn "không thấy fstrim.timer — bỏ qua"
 fi
 
+# EarlyOOM: khi RAM + zram gần cạn, kill tiến trình ngốn RAM nhất (mặc định của gói: <10% RAM trống)
+if [ -f /lib/systemd/system/earlyoom.service ] || [ -f /usr/lib/systemd/system/earlyoom.service ]; then
+  systemctl enable earlyoom.service >/dev/null 2>&1 || true
+  log "Đã bật earlyoom.service (chống treo cứng máy khi hết RAM)"
+else
+  warn "không thấy earlyoom.service — bỏ qua"
+fi
+
+# power-profiles-daemon: Hiệu năng / Cân bằng / Tiết kiệm (laptop) — hiện trong XFCE Power Manager
+if [ -f /lib/systemd/system/power-profiles-daemon.service ] || [ -f /usr/lib/systemd/system/power-profiles-daemon.service ]; then
+  systemctl enable power-profiles-daemon.service >/dev/null 2>&1 || true
+  log "Đã bật power-profiles-daemon.service"
+else
+  warn "không thấy power-profiles-daemon.service — bỏ qua"
+fi
+
 # Tắt dịch vụ RÕ RÀNG thừa trên máy bàn phổ thông; KHÔNG đụng NetworkManager,
 # pipewire/pulseaudio, dbus, lightdm, bluetooth (bluetooth tắt/bật trong bytwx-center).
 for unit in avahi-daemon cups-browsed ModemManager; do
@@ -344,19 +459,78 @@ else
   log "Không thấy apparmor.service — bỏ qua (gói apparmor vẫn được cài)"
 fi
 
-# UFW: bật sẵn tường lửa mặc định (chặn vào, cho ra)
+# UFW: bật sẵn tường lửa mặc định (chặn vào, cho ra) — BẢO ĐẢM có hiệu lực sau khi boot
 if command -v ufw >/dev/null 2>&1; then
   ufw default deny incoming >/dev/null 2>&1 || true
   ufw default allow outgoing >/dev/null 2>&1 || true
   if ufw --force enable >/dev/null 2>&1; then
     log "UFW đã bật mặc định (deny incoming, allow outgoing)"
   else
-    warn "ufw --force enable lỗi trong chroot — vẫn ghi ENABLED=yes vào /etc/ufw/ufw.conf"
-    sed -i 's/^ENABLED=.*/ENABLED=yes/' /etc/ufw/ufw.conf 2>/dev/null || true
+    warn "ufw --force enable lỗi trong chroot — ghi ENABLED=yes vào /etc/ufw/ufw.conf"
   fi
+  # Bảo đảm chắc chắn ENABLED=yes (kể cả khi ufw --force enable không ghi được)
+  if [ -f /etc/ufw/ufw.conf ]; then
+    if grep -q '^ENABLED=' /etc/ufw/ufw.conf; then
+      sed -i 's/^ENABLED=.*/ENABLED=yes/' /etc/ufw/ufw.conf || true
+    else
+      printf '\nENABLED=yes\n' >> /etc/ufw/ufw.conf || true
+    fi
+  else
+    mkdir -p /etc/ufw
+    printf 'ENABLED=yes\n' > /etc/ufw/ufw.conf || true
+  fi
+  # ufw.service: enable qua systemctl + symlink dự phòng vào multi-user.target.wants
   systemctl enable ufw.service >/dev/null 2>&1 || true
+  UFW_UNIT=""
+  for u in /lib/systemd/system/ufw.service /usr/lib/systemd/system/ufw.service; do
+    [ -f "$u" ] && UFW_UNIT="$u" && break
+  done
+  if [ -n "$UFW_UNIT" ]; then
+    mkdir -p /etc/systemd/system/multi-user.target.wants
+    ln -sf "$UFW_UNIT" /etc/systemd/system/multi-user.target.wants/ufw.service || true
+    log "Đã bật ufw.service lúc khởi động (symlink multi-user.target.wants)"
+  else
+    warn "không thấy unit ufw.service — UFW vẫn bật nhờ ENABLED=yes + lệnh ufw khi cần"
+  fi
 else
   warn "không có lệnh ufw — bỏ qua bật tường lửa"
+fi
+
+# GRUB: menu 3 giây, tên phân phối BytwX, thêm quiet splash nếu thiếu (giữ nguyên nhân kernel cũ làm fallback)
+if [ -f /etc/default/grub ]; then
+  [ -f /etc/default/grub.bytwx-original ] || cp /etc/default/grub /etc/default/grub.bytwx-original
+  if grep -q '^GRUB_TIMEOUT=' /etc/default/grub; then
+    sed -i 's/^GRUB_TIMEOUT=.*/GRUB_TIMEOUT=3/' /etc/default/grub
+  else
+    echo 'GRUB_TIMEOUT=3' >> /etc/default/grub
+  fi
+  if grep -q '^GRUB_TIMEOUT_STYLE=' /etc/default/grub; then
+    sed -i 's/^GRUB_TIMEOUT_STYLE=.*/GRUB_TIMEOUT_STYLE=menu/' /etc/default/grub
+  else
+    echo 'GRUB_TIMEOUT_STYLE=menu' >> /etc/default/grub
+  fi
+  if grep -q '^GRUB_DISTRIBUTOR=' /etc/default/grub; then
+    sed -i 's/^GRUB_DISTRIBUTOR=.*/GRUB_DISTRIBUTOR="BytwX"/' /etc/default/grub
+  else
+    echo 'GRUB_DISTRIBUTOR="BytwX"' >> /etc/default/grub
+  fi
+  # quiet splash: chỉ thêm khi dòng GRUB_CMDLINE_LINUX_DEFAULT chưa có "quiet" và "splash"
+  if grep -q '^GRUB_CMDLINE_LINUX_DEFAULT=' /etc/default/grub; then
+    if ! grep -q '^GRUB_CMDLINE_LINUX_DEFAULT=.*quiet' /etc/default/grub; then
+      sed -i 's/^GRUB_CMDLINE_LINUX_DEFAULT="\(.*\)"/GRUB_CMDLINE_LINUX_DEFAULT="quiet splash \1"/' /etc/default/grub || true
+    fi
+  else
+    echo 'GRUB_CMDLINE_LINUX_DEFAULT="quiet splash"' >> /etc/default/grub
+  fi
+  if command -v update-grub >/dev/null 2>&1; then
+    if update-grub > /tmp/update-grub.log 2>&1; then
+      log "Đã cập nhật GRUB (menu 3 giây, thương hiệu BytwX)"
+    else
+      warn "update-grub lỗi trong chroot (xem /tmp/update-grub.log) — cấu hình /etc/default/grub đã ghi, sẽ áp dụng khi cập nhật kernel"
+    fi
+  else
+    log "Không có update-grub trong rootfs — cấu hình GRUB sẽ được dùng khi grub-mkconfig chạy trên máy thật"
+  fi
 fi
 
 # ==========================================================================
@@ -380,6 +554,8 @@ set_env_file() {
 }
 # TZ: bảo đảm mọi ứng dụng (kể cả phiên live) thấy giờ Hà Nội dù /etc/localtime bị ghi đè
 set_env_file TZ Asia/Ho_Chi_Minh
+# Qt theo giao diện GTK Fluent (dùng plugin gtk3 của qt5-gtk-platformtheme/qt6-gtk-platformtheme nếu có)
+set_env_file QT_QPA_PLATFORMTHEME gtk3
 
 # --- 7a) Cắt bớt ngôn ngữ: chỉ giữ 8 locale ---
 # Tiếng Anh + Tiếng Việt + 6 ngôn ngữ phổ biến: Pháp, Đức, Tây Ban Nha, Nhật, Hàn, Trung (giản thể)
@@ -636,7 +812,8 @@ fi
 # ==========================================================================
 # 9) Icon cache + desktop database
 # ==========================================================================
-for icon_dir in /usr/share/icons/hicolor /usr/share/icons/Papirus-Dark; do
+for icon_dir in /usr/share/icons/hicolor /usr/share/icons/Fluent-dark /usr/share/icons/Fluent \
+                /usr/share/icons/BytwX-Cursor-Dark /usr/share/icons/BytwX-Cursor-Light; do
   if [ -d "$icon_dir" ] && command -v gtk-update-icon-cache >/dev/null 2>&1; then
     gtk-update-icon-cache -f -t "$icon_dir" >/dev/null 2>&1 \
       && log "Đã dựng lại icon cache: $icon_dir" \
@@ -652,6 +829,8 @@ fi
 # ==========================================================================
 apt-get clean
 rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/*.deb /var/cache/apt/archives/partial/* \
-       /tmp/bytwx /tmp/graphite /tmp/graphite-install.log /tmp/opt-*.log /tmp/initramfs.log \
+       /tmp/bytwx /tmp/fluent-gtk /tmp/fluent-icon /tmp/graphite \
+       /tmp/fluent-gtk-install.log /tmp/fluent-icon-install.log /tmp/graphite-install.log \
+       /tmp/opt-*.log /tmp/initramfs.log /tmp/update-grub.log \
        /tmp/lang-purge.log /tmp/locale-gen.log
 log "Xong — rootfs BytwX ${OS_VERSION} sẵn sàng để nén lại."

@@ -4,7 +4,7 @@
 # Gói nào không cần sửa code thì cài trực tiếp từ kho Ubuntu/Mint — không đưa vào BytwX-Packages.
 zram-tools
 
-# --- Bảo mật / khôi phục / build theme (BytwX 0.2) ---
+# --- Bảo mật / khôi phục / build theme Fluent (BytwX 0.2) ---
 clamav
 clamav-freshclam
 ufw
@@ -12,9 +12,30 @@ apparmor
 timeshift
 sassc
 
+# --- Chống treo khi hết RAM (máy 8 GB chạy trình duyệt + IDE): tự kill tiến trình ngốn RAM nhất ---
+earlyoom
+
+# --- Nguồn / pin (laptop): Hiệu năng / Cân bằng / Tiết kiệm ---
+power-profiles-daemon
+
+# --- Phần cứng: đọc GPU, SSD/NVMe, nhiệt độ, âm thanh ---
+pciutils
+smartmontools
+lm-sensors
+pavucontrol
+
+# --- Font giao diện Fluent (bắt buộc) ---
+fonts-inter
+fonts-jetbrains-mono
+fonts-noto-color-emoji
+
 # --- Tiếng Việt & bộ gõ (bắt buộc — hậu kiểm ở customize.sh) ---
 language-pack-vi
 language-pack-gnome-vi
 fcitx5
 fcitx5-unikey
 fcitx5-frontend-gtk3
+
+# --- Tiện ích nhẹ có sẵn trong ISO ---
+flameshot
+btop

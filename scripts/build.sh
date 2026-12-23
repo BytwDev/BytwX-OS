@@ -154,14 +154,27 @@ if [ -n "${DESKTOP_DIR:-}" ] && [ -d "$DESKTOP_DIR" ]; then
   copy_if_nonempty "$DESKTOP_DIR/lightdm"       "$ROOTFS/etc/lightdm"
   copy_if_nonempty "$DESKTOP_DIR/themes"        "$ROOTFS/usr/share/themes"
   copy_if_nonempty "$DESKTOP_DIR/icons"         "$ROOTFS/usr/share/icons"
-
-  # Script hỗ trợ đặt wallpaper theo tên monitor THẬT (XFCE 4.20): cài vào /usr/local/bin
-  # rồi gọi từ autostart (xfce-settings/autostart/bytwx-desktop-fallback.desktop).
-  if [ -s "$DESKTOP_DIR/scripts/bytwx-desktop-fallback" ]; then
-    $SUDO install -D -m 0755 "$DESKTOP_DIR/scripts/bytwx-desktop-fallback" \
-      "$ROOTFS/usr/local/bin/bytwx-desktop-fallback"
-    log "  đã cài: scripts/bytwx-desktop-fallback -> /usr/local/bin/bytwx-desktop-fallback"
+  # Bộ con trỏ XCursor chuyển từ bộ con trỏ Windows của Bytw (BytwX-Cursor-Dark / -Light)
+  copy_if_nonempty "$DESKTOP_DIR/cursors"       "$ROOTFS/usr/share/icons"
+  # Bố cục taskbar (win11 / win11-docklike / traditional) cho bytwx-layout + customize.sh
+  copy_if_nonempty "$DESKTOP_DIR/layouts"       "$ROOTFS/usr/share/bytwx/layouts"
+  # Cấu hình picom (hiệu ứng tùy chọn, mặc định TẮT)
+  if [ -s "$DESKTOP_DIR/configs/picom.conf" ]; then
+    $SUDO install -D -m 0644 "$DESKTOP_DIR/configs/picom.conf" "$ROOTFS/etc/xdg/bytwx/picom.conf"
+    log "  đã cài: configs/picom.conf -> /etc/xdg/bytwx/picom.conf"
   fi
+
+  # Script hỗ trợ (cài vào /usr/local/bin):
+  #   bytwx-desktop-fallback — đặt wallpaper theo tên monitor THẬT (XFCE 4.20) + an toàn compositor
+  #   bytwx-layout           — đổi bố cục taskbar Win11 / Docklike / Truyền thống, sáng/tối
+  #   bytwx-effects          — bật/tắt hiệu ứng picom (tự tắt compositor xfwm4 khi bật picom)
+  for s in bytwx-desktop-fallback bytwx-layout bytwx-effects; do
+    if [ -s "$DESKTOP_DIR/scripts/$s" ]; then
+      $SUDO install -D -m 0755 "$DESKTOP_DIR/scripts/$s" "$ROOTFS/usr/local/bin/$s"
+      $SUDO sed -i 's/\r$//' "$ROOTFS/usr/local/bin/$s" 2>/dev/null || true
+      log "  đã cài: scripts/$s -> /usr/local/bin/$s"
+    fi
+  done
 
   # Cache icon hicolor cũ không biết các logo mới (bytwx-logo) -> xóa để GTK quét lại;
   # customize.sh sẽ dựng lại icon-theme.cache trong chroot nếu có gtk-update-icon-cache.
@@ -177,15 +190,31 @@ if [ -n "${DESKTOP_DIR:-}" ] && [ -d "$DESKTOP_DIR" ]; then
     usr/share/icons/hicolor/48x48/apps/bytwx-logo.png \
     usr/share/icons/hicolor/512x512/apps/bytwx-logo.png \
     usr/share/icons/hicolor/48x48/apps/distributor-logo.png \
+    usr/share/icons/BytwX-Cursor-Dark/cursor.theme \
+    usr/share/icons/BytwX-Cursor-Light/cursor.theme \
+    usr/share/bytwx/layouts/win11.xml \
+    usr/share/bytwx/layouts/win11-docklike.xml \
+    usr/share/bytwx/layouts/traditional.xml \
+    etc/xdg/bytwx/picom.conf \
     usr/local/bin/bytwx-desktop-fallback \
+    usr/local/bin/bytwx-layout \
+    usr/local/bin/bytwx-effects \
     etc/skel/.config/autostart/bytwx-desktop-fallback.desktop \
     etc/skel/.config/starship.toml \
+    etc/skel/.config/xfce4/panel/launcher-3/browser.desktop \
+    etc/skel/.config/xfce4/panel/docklike-3.rc \
     etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-panel.xml \
     etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-desktop.xml \
     etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/xfwm4.xml \
     etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/xsettings.xml \
+    etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-notifyd.xml \
     etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-keyboard-shortcuts.xml; do
     [ -s "$ROOTFS/$rel" ] || die "Thiếu tài nguyên giao diện sau khi tích hợp BytwX-Desktop: $rel"
+  done
+  # Con trỏ XCursor BytwX phải có ít nhất 1 file cursor thật (tránh theme rỗng chỉ có cursor.theme)
+  for c in BytwX-Cursor-Dark BytwX-Cursor-Light; do
+    [ -n "$($SUDO find "$ROOTFS/usr/share/icons/$c/cursors" -maxdepth 1 -type f -print -quit 2>/dev/null)" ] \
+      || die "Theme con trỏ $c rỗng (thiếu thư mục cursors/) — kiểm tra BytwX-Desktop/cursors."
   done
   # User live của Mint là /home/mint (xem mint-live-session/add-installer-launcher):
   # nếu có home này thì panel + nền BytwX BẮT BUỘC phải đã vào ~/.config của nó.
@@ -220,21 +249,28 @@ else
   log "Đã nạp $(ls -1 "$CUSTOM_DEBS"/*.deb | wc -l) gói .deb custom (đã xác minh SHA256) vào rootfs"
 fi
 
-# ---------- 6d. Theme Graphite-Dark (tải trên CI, KHÔNG commit vào repo) ----------
-# Chỉ tải repo theme nhỏ (~vài MB) mỗi lần build; lỗi mạng => cảnh báo, customize.sh tự fallback
-# Adwaita-dark (và sed đổi tên theme trong cấu hình XFCE/LightDM thành đúng theme fallback).
-GRAPHITE_SRC="$WORK/graphite-src"
-rm -rf "$GRAPHITE_SRC"
-if command -v git >/dev/null 2>&1 && \
-   git clone --depth 1 https://github.com/vinceliuice/Graphite-gtk-theme.git "$GRAPHITE_SRC" \
-      > "$WORK/graphite-clone.log" 2>&1; then
-  $SUDO rm -rf "$ROOTFS/tmp/graphite"
-  $SUDO cp -a "$GRAPHITE_SRC" "$ROOTFS/tmp/graphite"
-  log "Đã nạp mã nguồn theme Graphite vào /tmp/graphite (sẽ build Graphite-Dark trong chroot)"
-else
-  log "CẢNH BÁO: không tải được Graphite-gtk-theme — build sẽ dùng theme fallback (Adwaita-dark)"
-  tail -n 5 "$WORK/graphite-clone.log" 2>/dev/null || true
-fi
+# ---------- 6d. Theme Fluent + icon Fluent (tải trên CI, KHÔNG commit vào repo) ----------
+# Hai repo nhỏ (~vài MB) của vinceliuice; customize.sh build trong chroot:
+#   /tmp/fluent-gtk  -> Fluent-Dark + Fluent-Light  (symlink BytwX-Fluent-Dark / BytwX-Fluent-Light)
+#   /tmp/fluent-icon -> Fluent, Fluent-dark + thư mục ẩn .Fluent-base / .Fluent-dark-base
+# KHÔNG fallback im lặng: thiếu mã nguồn theme => DỪNG BUILD (ISO BytwX phải có đúng giao diện Fluent).
+clone_theme_src() {
+  local url="$1" dest="$2" name="$3"
+  rm -rf "$dest"
+  command -v git >/dev/null 2>&1 || die "Thiếu git — không tải được $name."
+  if git clone --depth 1 "$url" "$dest" > "$WORK/${name}-clone.log" 2>&1; then
+    $SUDO rm -rf "$ROOTFS/tmp/$name"
+    $SUDO cp -a "$dest" "$ROOTFS/tmp/$name"
+    log "Đã nạp mã nguồn $name vào /tmp/$name"
+  else
+    tail -n 10 "$WORK/${name}-clone.log" 2>/dev/null || true
+    die "Không tải được $name ($url) — dừng build để ISO không bị mất giao diện Fluent."
+  fi
+}
+clone_theme_src https://github.com/vinceliuice/Fluent-gtk-theme.git  "$WORK/fluent-gtk-src"  fluent-gtk
+clone_theme_src https://github.com/vinceliuice/Fluent-icon-theme.git "$WORK/fluent-icon-src" fluent-icon
+[ -f "$ROOTFS/tmp/fluent-gtk/install.sh" ]  || die "Thiếu /tmp/fluent-gtk/install.sh sau khi nạp mã nguồn."
+[ -f "$ROOTFS/tmp/fluent-icon/install.sh" ] || die "Thiếu /tmp/fluent-icon/install.sh sau khi nạp mã nguồn."
 
 # ---------- 7. Chuẩn bị chroot ----------
 # DNS cho apt trong chroot; lưu trạng thái gốc để khôi phục khi thoát

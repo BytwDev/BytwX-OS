@@ -112,7 +112,9 @@ fi
 # ==========================================================================
 # 2) Gói APT
 # ==========================================================================
-list_pkgs() { grep -Ev '^\s*(#|$)' "$1" 2>/dev/null || true; }
+# Đọc danh sách gói: bỏ dòng #/rỗng VÀ bỏ comment cuối dòng ("pkg  # ghi chú" -> "pkg"),
+# chỉ lấy cột tên gói đầu tiên — phòng khi file config có comment cùng dòng.
+list_pkgs() { grep -Ev '^\s*(#|$)' "$1" 2>/dev/null | sed 's/#.*//' | awk '{print $1}' | grep -v '^$' || true; }
 mapfile -t ADD_PKGS < <(list_pkgs "$BYTWX_DIR/packages-add.txt")
 mapfile -t RM_PKGS  < <(list_pkgs "$BYTWX_DIR/packages-remove.txt")
 mapfile -t OPT_PKGS < <(list_pkgs "$BYTWX_DIR/packages-optional.txt")
@@ -148,7 +150,7 @@ for p in zram-tools fonts-inter fonts-noto-color-emoji fonts-jetbrains-mono \
          language-pack-vi language-pack-gnome-vi fcitx5 fcitx5-unikey fcitx5-frontend-gtk3 \
          flameshot btop sassc clamav ufw apparmor timeshift earlyoom power-profiles-daemon \
   xfce4-clipman-plugin rofi tesseract-ocr tesseract-ocr-vie xclip qrencode xdotool wmctrl \
-  redshift libnotify-bin; do
+  redshift libnotify-bin linux-firmware inxi lshw dmidecode usbutils gparted; do
   dpkg -s "$p" >/dev/null 2>&1 || CORE_MISSING="$CORE_MISSING $p"
 done
 if [ -n "$CORE_MISSING" ]; then

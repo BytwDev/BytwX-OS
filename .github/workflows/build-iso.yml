@@ -26,8 +26,59 @@ concurrency:
   cancel-in-progress: false   # không chạy 2 lần build ISO cùng lúc (mỗi lần nặng ~25 GB đĩa)
 
 jobs:
+  lint:
+    name: Kiểm tra bug / cấu hình
+    runs-on: ubuntu-latest
+    steps:
+      - name: Lấy mã nguồn
+        uses: actions/checkout@v4
+
+      - name: bash -n mọi script
+        run: |
+          set -euo pipefail
+          FAIL=0
+          while IFS= read -r -d '' f; do
+            head -n1 "$f" | grep -qE '#!.*(sh|bash)' || continue
+            bash -n "$f" || { echo "::error::bash -n FAIL: $f"; FAIL=1; }
+          done < <(find scripts config overlay -type f -print0 2>/dev/null)
+          [ "$FAIL" = "0" ] || exit 1
+          echo "bash -n OK"
+
+      - name: Kiểm tra config bắt buộc
+        run: |
+          set -euo pipefail
+          FAIL=0
+          # shellcheck source=/dev/null
+          source config/os.env
+          for v in OS_NAME OS_ID OS_VERSION BASE_ISO_URL; do
+            if [ -z "${!v:-}" ]; then echo "::error::config/os.env thiếu $v"; FAIL=1; fi
+          done
+          if [ -z "${BASE_SHA256:-}" ]; then
+            echo "::notice::BASE_SHA256 trống — build.sh sẽ tự tải sha256sums từ thư mục ISO gốc (cần mirror có file checksum)."
+          fi
+          # Release notes cho ISO: phải có releases/v<OS_VERSION>.md trước khi phát hành
+          [ -s "releases/v${OS_VERSION}.md" ] \
+            || { echo "::error::Thiếu releases/v${OS_VERSION}.md — từ 0.2+ mọi Release phải có nội dung ([Highlight][Add][Change][Fix][Remove]); xem releases/README.md"; FAIL=1; }
+          [ "$FAIL" = "0" ] || exit 1
+          echo "config OK (OS_VERSION=${OS_VERSION})"
+
+  security:
+    name: Quét bảo mật (secret rò rỉ)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Lấy mã nguồn (đủ lịch sử cho gitleaks)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Gitleaks — quét secret/token/key trong repo (CHẶN build)
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
   build-iso:
     name: Build BytwX ISO
+    needs: [lint, security]
     runs-on: ubuntu-latest
     timeout-minutes: 180
     steps:
@@ -62,7 +113,18 @@ jobs:
           ls -lh work/out/
           echo "Số phần chia nhỏ: $(ls work/out/*.part-* 2>/dev/null | wc -l)"
 
-      - name: Đẩy lên GitHub Releases (mỗi file < 2 GB)
+      - name: Tạo nội dung Release Notes ([Highlight][Add][Change][Fix][Remove])
+        # Quy ước: file releases/v<OS_VERSION>.md PHẢI tồn tại (job lint cũng chặn từ đầu).
+        if: ${{ github.event_name == 'push' || inputs.upload_release }}
+        run: |
+          set -euo pipefail
+          source config/os.env
+          chmod +x scripts/release-notes.sh
+          bash scripts/release-notes.sh "v${OS_VERSION}" > release-notes.md
+          echo "----- Release Notes -----"
+          cat release-notes.md
+
+      - name: Đẩy lên GitHub Releases (mỗi file < 2 GB, kèm Release Notes)
         # Chỉ upload phần chia nhỏ (.part-*) — KHÔNG upload ISO nguyên bản > 2 GB (GitHub từ chối).
         # Cũng chặn phát hành ISO "thiếu ứng dụng BytwX" nếu build không có .deb custom.
         if: ${{ github.event_name == 'push' || inputs.upload_release }}
@@ -78,13 +140,15 @@ jobs:
           TAG="v${OS_VERSION}"
           # Chốt chặn cuối: ISO chỉ được lên Release khi danh sách .deb đã cài tồn tại.
           [ -s work/out/CUSTOM-DEBS-SHA256SUMS ] || { echo "::error::Thiếu work/out/CUSTOM-DEBS-SHA256SUMS — ISO không chứa gói BytwX."; exit 1; }
+          [ -s release-notes.md ] || { echo "::error::Thiếu release-notes.md — không phát hành Release rỗng."; exit 1; }
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" work/out/*.part-* work/out/SHA256SUMS work/out/GHEP-ISO.txt work/out/CUSTOM-DEBS-SHA256SUMS --clobber
+            gh release edit "$TAG" --notes-file release-notes.md
           else
             gh release create "$TAG" \
               work/out/*.part-* work/out/SHA256SUMS work/out/GHEP-ISO.txt work/out/CUSTOM-DEBS-SHA256SUMS \
               --title "BytwX ${OS_VERSION}" \
-              --notes "Bản build tự động (remaster từ Linux Mint 27 “Adrien” XFCE). Hướng dẫn ghép file: xem GHEP-ISO.txt. Danh sách gói BytwX đã cài: CUSTOM-DEBS-SHA256SUMS."
+              --notes-file release-notes.md
           fi
 
       - name: Lưu ISO (chia nhỏ) + checksum làm Artifact (khi không đẩy Release)

@@ -81,5 +81,20 @@ autorandr
 
 # --- Firmware: cập nhật firmware & vi mã CPU (kho không có thì cảnh báo, bỏ qua) ---
 fwupd
-amd64-microcode
-intel-microcode
+
+# --- Phần cứng mở rộng (kho có thì cài, thiếu chỉ cảnh báo) ---
+# memtester: test RAM khi nghi hỏng | cpuid: chi tiết CPU | v4l-utils: webcam
+# libspa-0.2-bluetooth: BT audio khi dùng PipeWire; pulseaudio-module-bluetooth: khi dùng PulseAudio
+# printer-driver-all + simple-scan + sane-utils: in & quét | mdadm: RAID | udftools: UDF/BD-R
+# hw-probe: gửi probe phần cứng lên Linux-Hardware.org (tùy chọn privacy)
+memtester
+cpuid
+v4l-utils
+libspa-0.2-bluetooth
+pulseaudio-module-bluetooth
+printer-driver-all
+simple-scan
+sane-utils
+mdadm
+udftools
+hw-probe

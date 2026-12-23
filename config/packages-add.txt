@@ -24,6 +24,20 @@ smartmontools
 lm-sensors
 pavucontrol
 
+# --- Hỗ trợ phần cứng đầy đủ (BytwX 0.2) ---
+# linux-firmware + microcode: Mint 27 ISO đã có sẵn nên apt cài = no-op, chắc chắn không gãy build.
+# inxi/lshw/dmidecode/mesa-utils: cho bytwx-info --full (CPU/RAM/GPU/ổ) + Driver Manager.
+# usbutils/gparted: lsusb + phân vùng đồ họa.
+linux-firmware
+amd64-microcode
+intel-microcode
+inxi
+lshw
+dmidecode
+mesa-utils
+usbutils
+gparted
+
 # --- Font giao diện Fluent (bắt buộc) ---
 fonts-inter
 fonts-jetbrains-mono

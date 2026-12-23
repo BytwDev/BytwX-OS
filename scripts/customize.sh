@@ -5,9 +5,11 @@
 #   2) Gói APT: bắt buộc (packages-add), gỡ (packages-remove), tùy chọn từng gói (packages-optional)
 #   3) Gói .deb tự build (BytwX-Packages) + apt-mark hold
 #   4) Theme Graphite-Dark + icon Papirus-Dark + font Inter/JetBrains Mono + con trỏ Bibata (có fallback)
-#   5) zram (zstd) + sysctl bộ nhớ + sysctl bảo mật
-#   6) Tối ưu SSD/log: fstrim.timer, journald 150 MB, tắt dịch vụ thừa, bật UFW mặc định
-#   7) Tiếng Việt: locale, múi giờ, fcitx5-unikey (profile + env + autostart), Starship prompt
+#   5) zram (zstd) + sysctl bộ nhớ + sysctl bảo mật (mở rộng)
+#   6) Tối ưu SSD/log: fstrim.timer, journald 150 MB, tắt dịch vụ thừa, bật UFW + AppArmor
+#   7) Tiếng Việt + giờ Hà Nội: múi giờ Asia/Ho_Chi_Minh (kể cả TZ trong /etc/environment),
+#      fcitx5-unikey (profile + phím Ctrl+Space + env + autostart), Starship prompt
+#   7b) Cắt bớt ngôn ngữ: chỉ giữ Anh, Việt + 6 ngôn ngữ (Pháp, Đức, Tây Ban Nha, Nhật, Hàn, Trung giản thể)
 #   8) Plymouth theme BytwX (có fallback an toàn) + icon cache + dọn dẹp
 
 set -euo pipefail
@@ -123,14 +125,15 @@ done
 # Hậu kiểm gói lõi — thiếu là DỪNG BUILD (không phát hành ISO thiếu tiếng Việt/theme/icon)
 CORE_MISSING=""
 for p in papirus-icon-theme fonts-inter fonts-noto-color-emoji fonts-jetbrains-mono \
-         language-pack-vi fcitx5 fcitx5-unikey flameshot btop sassc clamav ufw timeshift; do
+         language-pack-vi language-pack-gnome-vi fcitx5 fcitx5-unikey fcitx5-frontend-gtk3 \
+         flameshot btop sassc clamav ufw apparmor timeshift; do
   dpkg -s "$p" >/dev/null 2>&1 || CORE_MISSING="$CORE_MISSING $p"
 done
 if [ -n "$CORE_MISSING" ]; then
   log "LỖI: thiếu gói lõi của BytwX 0.2:$CORE_MISSING — dừng build."
   exit 1
 fi
-log "Hậu kiểm gói lõi OK (icon, font, tiếng Việt, fcitx5, flameshot, btop)"
+log "Hậu kiểm gói lõi OK (icon, font, tiếng Việt, fcitx5, flameshot, btop, bảo mật)"
 
 # ==========================================================================
 # 3) Gói .deb tự build từ BytwX-Packages + apt-mark hold
@@ -264,16 +267,30 @@ EOF
 # Tinh chỉnh bảo mật đã nằm trong overlay/etc/sysctl.d/99-bytwx-security.conf (build.sh chép sẵn)
 if [ ! -f /etc/sysctl.d/99-bytwx-security.conf ]; then
   cat > /etc/sysctl.d/99-bytwx-security.conf <<'EOF'
+# BytwX — tinh chỉnh bảo mật cơ bản (an toàn cho máy bàn cá nhân)
 kernel.kptr_restrict = 2
 kernel.dmesg_restrict = 1
 kernel.kexec_load_disabled = 1
+kernel.randomize_va_space = 2
+fs.suid_dumpable = 0
 net.ipv4.tcp_syncookies = 1
+net.ipv4.tcp_rfc1337 = 1
+net.ipv4.icmp_echo_ignore_broadcasts = 1
+net.ipv4.icmp_ignore_bogus_error_responses = 1
 net.ipv4.conf.all.rp_filter = 1
+net.ipv4.conf.default.rp_filter = 1
 net.ipv4.conf.all.accept_redirects = 0
+net.ipv4.conf.default.accept_redirects = 0
 net.ipv4.conf.all.secure_redirects = 0
+net.ipv4.conf.default.secure_redirects = 0
 net.ipv4.conf.all.accept_source_route = 0
+net.ipv4.conf.default.accept_source_route = 0
+net.ipv4.conf.all.send_redirects = 0
+net.ipv4.conf.default.send_redirects = 0
 net.ipv4.conf.all.log_martians = 1
+net.ipv4.conf.default.log_martians = 1
 net.ipv6.conf.all.accept_redirects = 0
+net.ipv6.conf.default.accept_redirects = 0
 fs.protected_hardlinks = 1
 fs.protected_symlinks = 1
 kernel.yama.ptrace_scope = 1
@@ -319,6 +336,14 @@ for unit in avahi-daemon cups-browsed ModemManager; do
   fi
 done
 
+# AppArmor: bật sẵn (Ubuntu/Mint thường đã bật; đây là lớp bảo vệ bổ sung cho bytwx-security)
+if [ -f /lib/systemd/system/apparmor.service ] || [ -f /usr/lib/systemd/system/apparmor.service ]; then
+  systemctl enable apparmor.service >/dev/null 2>&1 || true
+  log "Đã bật apparmor.service (hồ sơ AppArmor có hiệu lực sau khi khởi động)"
+else
+  log "Không thấy apparmor.service — bỏ qua (gói apparmor vẫn được cài)"
+fi
+
 # UFW: bật sẵn tường lửa mặc định (chặn vào, cho ra)
 if command -v ufw >/dev/null 2>&1; then
   ufw default deny incoming >/dev/null 2>&1 || true
@@ -335,18 +360,91 @@ else
 fi
 
 # ==========================================================================
-# 7) Tiếng Việt: múi giờ, locale, fcitx5-unikey, Starship
+# 7) Tiếng Việt + giờ Hà Nội: múi giờ, locale, fcitx5-unikey, Starship
 # ==========================================================================
-log "Đặt múi giờ Asia/Ho_Chi_Minh"
+log "Đặt múi giờ Asia/Ho_Chi_Minh (giờ Hà Nội, UTC+7)"
 ln -sf /usr/share/zoneinfo/Asia/Ho_Chi_Minh /etc/localtime
 echo "Asia/Ho_Chi_Minh" > /etc/timezone
+# timedatectl có thể không chạy trong chroot (systemd không hoạt động) — symlink ở trên là đủ
+command -v timedatectl >/dev/null 2>&1 && timedatectl set-timezone Asia/Ho_Chi_Minh >/dev/null 2>&1 || true
+
+# Ghi/ghi đè 1 khóa trong /etc/environment (đọc bởi PAM cho mọi phiên GUI/terminal)
+set_env_file() {
+  local key="$1" val="$2" f=/etc/environment
+  touch "$f"
+  if grep -q "^${key}=" "$f" 2>/dev/null; then
+    sed -i "s|^${key}=.*|${key}=${val}|" "$f"
+  else
+    printf '%s=%s\n' "$key" "$val" >> "$f"
+  fi
+}
+# TZ: bảo đảm mọi ứng dụng (kể cả phiên live) thấy giờ Hà Nội dù /etc/localtime bị ghi đè
+set_env_file TZ Asia/Ho_Chi_Minh
+
+# --- 7a) Cắt bớt ngôn ngữ: chỉ giữ 8 locale ---
+# Tiếng Anh + Tiếng Việt + 6 ngôn ngữ phổ biến: Pháp, Đức, Tây Ban Nha, Nhật, Hàn, Trung (giản thể)
+KEEP_LOCALES=(
+  "en_US.UTF-8"
+  "vi_VN.UTF-8"
+  "fr_FR.UTF-8"
+  "de_DE.UTF-8"
+  "es_ES.UTF-8"
+  "ja_JP.UTF-8"
+  "ko_KR.UTF-8"
+  "zh_CN.UTF-8"
+)
+KEEP_LOCALE_RE='^(en|vi|fr|de|es|ja|ko)(_[A-Za-z0-9]+)?(@[A-Za-z0-9]+)?$|^zh_(CN|SG|Hans)(@.*|_.*)?$'
+KEEP_LANGPK_RE='^(en|vi|fr|de|es|ja|ko|zh-hans|zh-hant|zh)(-base)?$'
+
+# 1) Gỡ các gói language-pack-* không nằm trong danh sách giữ
+mapfile -t RM_LANG_PKGS < <(
+  dpkg-query -W -f='${Package}\n' 'language-pack-*' 2>/dev/null | while IFS= read -r p; do
+    rest="${p#language-pack-}"
+    rest="${rest#gnome-}"
+    rest="${rest#kde-}"
+    if [[ ! "$rest" =~ $KEEP_LANGPK_RE ]]; then echo "$p"; fi
+  done
+)
+if [ "${#RM_LANG_PKGS[@]}" -gt 0 ]; then
+  log "Gỡ ${#RM_LANG_PKGS[@]} gói ngôn ngữ không dùng: ${RM_LANG_PKGS[*]}"
+  apt-get purge -y "${RM_LANG_PKGS[@]}" >/tmp/lang-purge.log 2>&1 \
+    || warn "gỡ một số gói language-pack-* thất bại (xem /tmp/lang-purge.log) — vẫn tiếp tục lọc file dịch"
+fi
+
+# 2) Sinh lại locale chỉ với 8 ngôn ngữ giữ lại
+if command -v locale-gen >/dev/null 2>&1; then
+  if [ -f /etc/locale.gen ] && [ ! -f /etc/locale.gen.mint-original ]; then
+    cp /etc/locale.gen /etc/locale.gen.mint-original
+  fi
+  {
+    echo "# BytwX — chỉ giữ 8 ngôn ngữ: English, Tiếng Việt, Français, Deutsch, Español, 日本語, 한국어, 中文(简体)"
+    for l in "${KEEP_LOCALES[@]}"; do echo "$l UTF-8"; done
+  } > /etc/locale.gen
+  if ! locale-gen --purge >/tmp/locale-gen.log 2>&1; then
+    locale-gen >/tmp/locale-gen.log 2>&1 || warn "locale-gen lỗi (xem /tmp/locale-gen.log) — vẫn tiếp tục"
+  fi
+fi
+
+# 3) Lọc bản dịch/hướng dẫn/man của các ngôn ngữ không giữ (chỉ xóa thư mục ngôn ngữ, giữ file gốc)
+prune_lang_dirs() {
+  local root="$1" keep_re="$2" label="$3"
+  [ -d "$root" ] || return 0
+  local removed=0 d name
+  while IFS= read -r -d '' d; do
+    name="$(basename "$d")"
+    if [[ ! "$name" =~ $keep_re ]]; then
+      rm -rf "$d" && removed=$((removed + 1))
+    fi
+  done < <(find "$root" -mindepth 1 -maxdepth 1 -type d -print0 2>/dev/null)
+  log "  lọc ngôn ngữ $label: bỏ $removed thư mục không dùng"
+}
+prune_lang_dirs /usr/share/locale          "$KEEP_LOCALE_RE" "/usr/share/locale"
+prune_lang_dirs /usr/share/locale-langpack "$KEEP_LOCALE_RE" "/usr/share/locale-langpack"
+prune_lang_dirs /usr/share/help            '^(C|en.*|vi.*|fr.*|de.*|es.*|ja.*|ko.*|zh_CN.*|zh_Hans.*)$' "/usr/share/help"
+prune_lang_dirs /usr/share/man             '^(man[0-9a-z]*|(en|vi|fr|de|es|ja|ko)([._@].*)?|zh_(CN|SG|Hans).*)$' "/usr/share/man"
+log "Ngôn ngữ giữ lại (8): English, Tiếng Việt, Français, Deutsch, Español, 日本語, 한국어, 中文(简体)"
 
 # Locale tiếng Việt
-if command -v locale-gen >/dev/null 2>&1; then
-  grep -q '^vi_VN.UTF-8' /etc/locale.gen 2>/dev/null || echo 'vi_VN.UTF-8 UTF-8' >> /etc/locale.gen
-  sed -i 's/^# *vi_VN.UTF-8/vi_VN.UTF-8/' /etc/locale.gen 2>/dev/null || true
-  locale-gen vi_VN.UTF-8 >/dev/null 2>&1 || locale-gen >/dev/null 2>&1 || true
-fi
 if locale -a 2>/dev/null | grep -qi '^vi_VN\.utf-\?8$'; then
   cat > /etc/default/locale <<'EOF'
 LANG=vi_VN.UTF-8
@@ -360,10 +458,18 @@ LC_ADDRESS=vi_VN.UTF-8
 LC_TELEPHONE=vi_VN.UTF-8
 LC_MEASUREMENT=vi_VN.UTF-8
 EOF
-  log "Locale: vi_VN.UTF-8"
+  log "Locale mặc định: vi_VN.UTF-8"
 else
   warn "Không tạo được locale vi_VN.UTF-8 — giữ locale mặc định"
 fi
+
+# Biến môi trường ngôn ngữ + bộ gõ cho mọi phiên (GUI, terminal, Flatpak)
+set_env_file LANG vi_VN.UTF-8
+set_env_file LANGUAGE vi:en
+set_env_file GTK_IM_MODULE fcitx
+set_env_file QT_IM_MODULE fcitx
+set_env_file XMODIFIERS @im=fcitx
+set_env_file SDL_IM_MODULE fcitx
 
 # fcitx5: biến môi trường + autostart + profile Unikey cho mọi user
 if [ -x /usr/bin/fcitx5 ]; then
@@ -409,6 +515,22 @@ Layout=
 
 [GroupOrder]
 0=Default
+EOF
+    # Bật sẵn bộ gõ + phím chuyển Anh/Việt: Ctrl+Space (và Super+Space)
+    cat > "$home/.config/fcitx5/config" <<'EOF'
+[Behavior]
+ActiveByDefault=True
+ShareInputState=No
+PreeditEnabledByDefault=True
+ShowInputMethodInformation=True
+CompactInputMethodInformation=True
+
+[Hotkey]
+EnumerateWithTriggerKeys=True
+
+[Hotkey/TriggerKeys]
+0=Control+space
+1=Super+space
 EOF
     if [ -n "$owner" ]; then
       chown -R "$owner" "$home/.config/fcitx5" || true
@@ -530,5 +652,6 @@ fi
 # ==========================================================================
 apt-get clean
 rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/*.deb /var/cache/apt/archives/partial/* \
-       /tmp/bytwx /tmp/graphite /tmp/graphite-install.log /tmp/opt-*.log /tmp/initramfs.log
+       /tmp/bytwx /tmp/graphite /tmp/graphite-install.log /tmp/opt-*.log /tmp/initramfs.log \
+       /tmp/lang-purge.log /tmp/locale-gen.log
 log "Xong — rootfs BytwX ${OS_VERSION} sẵn sàng để nén lại."

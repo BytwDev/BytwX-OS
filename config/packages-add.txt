@@ -8,5 +8,13 @@ zram-tools
 clamav
 clamav-freshclam
 ufw
+apparmor
 timeshift
 sassc
+
+# --- Tiếng Việt & bộ gõ (bắt buộc — hậu kiểm ở customize.sh) ---
+language-pack-vi
+language-pack-gnome-vi
+fcitx5
+fcitx5-unikey
+fcitx5-frontend-gtk3

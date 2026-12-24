@@ -24,6 +24,10 @@ ALLOW_MISSING="${ALLOW_MISSING_DEBS:-0}"
 log() { echo "[fetch-debs] $*"; }
 die() { echo "[fetch-debs][LỖI] $*" >&2; exit 1; }
 
+# Bắt buộc có ít nhất 1 repo nguồn (nhiều repo cách nhau bởi dấu cách)
+REPOS="$(printf '%s' "$REPOS" | tr -s '[:space:]' ' ' | sed 's/^ //;s/ $//')"
+[ -n "$REPOS" ] || die "CUSTOM_DEB_REPOS rỗng — không có nguồn .deb. Đặt CUSTOM_DEB_REPOS='BytwDev/BytwX-Packages' trong workflow hoặc môi trường (nhiều repo cách nhau bởi dấu cách)."
+
 command -v jq >/dev/null 2>&1 || die "Thiếu jq (dùng để đọc JSON GitHub API)."
 command -v sha256sum >/dev/null 2>&1 || die "Thiếu sha256sum."
 command -v wget >/dev/null 2>&1 || die "Thiếu wget."
@@ -65,6 +69,34 @@ for repo in $REPOS; do
   SUMS_FILE="$DEST/SHA256SUMS.$SAFE_REPO"
   wget -q --timeout=60 --tries=3 -O "$SUMS_FILE" "$SUMS_URL" \
     || die "$repo ($RELEASE_TAG): không tải được SHA256SUMS."
+
+  # Xác minh chữ ký SHA256SUMS.sig (nếu Release có): minisign hoặc gpg với public key
+  # đặt sẵn ở SHA256SUMS_PUBKEY. Có .sig mà không xác minh được => DỪNG (supply-chain).
+  SIG_URL="$(echo "$JSON" | jq -r '.assets[]? | select(.name == "SHA256SUMS.sig") | .browser_download_url' | head -n 1)"
+  if [ -n "$SIG_URL" ]; then
+    PUBKEY="${SHA256SUMS_PUBKEY:-}"
+    SIG_FILE="$DEST/SHA256SUMS.$SAFE_REPO.sig"
+    wget -q --timeout=60 --tries=3 -O "$SIG_FILE" "$SIG_URL" \
+      || die "$repo ($RELEASE_TAG): không tải được SHA256SUMS.sig."
+    if [ -n "$PUBKEY" ] && [ -f "$PUBKEY" ] && command -v minisign >/dev/null 2>&1; then
+      minisign -Vm "$SUMS_FILE" -p "$PUBKEY" -s "$SIG_FILE" >/dev/null 2>&1 \
+        || die "$repo ($RELEASE_TAG): chữ ký minisign KHÔNG hợp lệ cho SHA256SUMS."
+      log "$repo ($RELEASE_TAG): chữ ký minisign hợp lệ."
+    elif [ -n "$PUBKEY" ] && [ -f "$PUBKEY" ] && command -v gpg >/dev/null 2>&1; then
+      GNUPG_TMP="$(mktemp -d)"
+      gpg --batch --homedir "$GNUPG_TMP" --import "$PUBKEY" >/dev/null 2>&1 \
+        || die "$repo ($RELEASE_TAG): không nhập được public key GPG ($PUBKEY)."
+      gpg --batch --homedir "$GNUPG_TMP" --verify "$SIG_FILE" "$SUMS_FILE" >/dev/null 2>&1 \
+        || { rm -rf "$GNUPG_TMP"; die "$repo ($RELEASE_TAG): chữ ký GPG KHÔNG hợp lệ cho SHA256SUMS."; }
+      rm -rf "$GNUPG_TMP"
+      log "$repo ($RELEASE_TAG): chữ ký GPG hợp lệ."
+    else
+      die "$repo ($RELEASE_TAG): Release có SHA256SUMS.sig nhưng chưa cấu hình xác minh — đặt SHA256SUMS_PUBKEY=<đường dẫn public key> và cài minisign hoặc gpg, hoặc bỏ asset .sig khỏi Release."
+    fi
+    rm -f "$SIG_FILE"
+  else
+    log "$repo ($RELEASE_TAG): chưa có asset SHA256SUMS.sig — chỉ xác minh SHA256 (thêm key sau khi có chữ ký)."
+  fi
 
   REPO_DEBS=0
   while IFS=$'\t' read -r NAME url; do

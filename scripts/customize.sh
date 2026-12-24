@@ -237,20 +237,35 @@ for itheme in Fluent-dark Fluent; do
     [ -d "$src" ] || continue
     [ -L "/usr/share/icons/$itheme/$sz" ] && continue
     mkdir -p "/usr/share/icons/$itheme/$sz/apps"
-    for n in bytwx-logo distributor-logo start-here xfce4-logo linuxmint-logo linuxmint-logo-ring linuxmint-logo-badge; do
+    for n in bytwx-logo bytwx-logo-white distributor-logo start-here xfce4-logo linuxmint-logo linuxmint-logo-ring linuxmint-logo-badge; do
       [ -f "$src/$n.png" ] && cp -f "$src/$n.png" "/usr/share/icons/$itheme/$sz/apps/$n.png" || true
     done
   done
 done
 
-# --- 4a-2) CSS hiệu ứng nhỏ cho Fluent (BytwX 0.2): chuyển màu mượt khi hover/gạt nút
-#           + thanh chỉ báo cửa sổ đang mở trên taskbar kiểu Win 11 (đường gạch dưới màu accent).
+# --- 4a-2) Bảng màu Fluent Dark/Light của BytwX (nền #202020, sidebar #1c1c1c, thẻ #2b2b2b,
+#           nhấn #60cdff, bo góc 9/6) + CSS hiệu ứng nhỏ (hover mượt, chỉ báo taskbar kiểu Win 11).
+#           Nguồn: BytwX-Desktop/configs/bytwx-palette*.css -> /etc/xdg/bytwx/ (build.sh chép vào).
 #           Chỉ thêm khi chưa có (marker), không đụng phần CSS gốc của theme.
-for th in Fluent-Dark Fluent-Light; do
+for pair in "Fluent-Dark:/etc/xdg/bytwx/bytwx-palette.css" "Fluent-Light:/etc/xdg/bytwx/bytwx-palette-light.css"; do
+  th="${pair%%:*}"
+  pal="${pair#*:}"
   cssf="/usr/share/themes/$th/gtk-3.0/gtk.css"
   [ -f "$cssf" ] || continue
-  grep -q 'BytwX-effects-css' "$cssf" && continue
-  cat >> "$cssf" <<'BYTWXCSS'
+  if ! grep -q 'BytwX-palette-css' "$cssf"; then
+    if [ -s "$pal" ]; then
+      {
+        printf '\n/* --- BytwX-palette-css (begin): %s --- */\n' "$(basename "$pal")"
+        cat "$pal"
+        printf '\n/* --- BytwX-palette-css (end) --- */\n'
+      } >> "$cssf"
+      log "  Đã nối bảng màu $(basename "$pal") vào $th/gtk-3.0/gtk.css"
+    else
+      warn "Thiếu $pal — giữ CSS gốc của $th (không có bảng màu BytwX)"
+    fi
+  fi
+  if ! grep -q 'BytwX-effects-css' "$cssf"; then
+    cat >> "$cssf" <<'BYTWXCSS'
 
 /* --- BytwX-effects-css (begin) --- */
 button { transition: all 120ms ease-out; }
@@ -258,12 +273,13 @@ switch, checkbutton, notebook tab { transition: all 120ms ease-out; }
 combobox button, entry { transition: all 120ms ease-out; }
 /* Thanh chỉ báo cửa sổ đang mở trên taskbar kiểu Win 11 */
 .xfce4-panel button:checked, .tasklist button:checked {
-  box-shadow: inset 0 -2px 0 #4cc2ff;
+  box-shadow: inset 0 -2px 0 #60cdff;
 }
 /* --- BytwX-effects-css (end) --- */
 BYTWXCSS
+  fi
 done
-log "  CSS hiệu ứng Fluent (hover mượt + chỉ báo taskbar) đã thêm"
+log "  Bảng màu Fluent + CSS hiệu ứng (hover mượt + chỉ báo taskbar) đã thêm"
 
 # --- 4c) Con trỏ BytwX (chuyển từ bộ con trỏ Windows của Bytw, build.sh chép vào /usr/share/icons) ---
 if [ -f "/usr/share/icons/${CURSOR_THEME}/cursor.theme" ] && [ -d "/usr/share/icons/${CURSOR_THEME}/cursors" ]; then
@@ -286,6 +302,17 @@ fi
 # Con trỏ mặc định cho X11 (mọi toolkit đọc /usr/share/icons/default/index.theme)
 mkdir -p /usr/share/icons/default
 printf '[Icon Theme]\nInherits=%s\n' "$CURSOR_THEME" > /usr/share/icons/default/index.theme
+# Bản sao cho root + /etc/skel + mọi home hiện có (XFCE đọc ~/.icons/default trước)
+for d in /root/.icons/default /etc/skel/.icons/default; do
+  mkdir -p "$d"
+  cp -f /usr/share/icons/default/index.theme "$d/index.theme"
+done
+for h in /home/*; do
+  [ -d "$h" ] || continue
+  mkdir -p "$h/.icons/default"
+  cp -f /usr/share/icons/default/index.theme "$h/.icons/default/index.theme"
+  chown -R "$(stat -c '%u:%g' "$h")" "$h/.icons" 2>/dev/null || true
+done
 
 # Áp giá trị cuối (hoặc fallback) vào cấu hình XFCE của /etc/skel + mọi home hiện có
 for cfg in /etc/skel/.config /home/*/.config; do
@@ -592,6 +619,9 @@ set_env_file() {
 set_env_file TZ Asia/Ho_Chi_Minh
 # Qt theo giao diện GTK Fluent (dùng plugin gtk3 của qt5-gtk-platformtheme/qt6-gtk-platformtheme nếu có)
 set_env_file QT_QPA_PLATFORMTHEME gtk3
+# Con trỏ chuột thống nhất cho mọi toolkit (GTK, Qt, Electron/Flatpak, XWayland…)
+set_env_file XCURSOR_THEME "$CURSOR_THEME"
+set_env_file XCURSOR_SIZE 24
 
 # --- 7a) Cắt bớt ngôn ngữ: chỉ giữ 8 locale ---
 # Tiếng Anh + Tiếng Việt + 6 ngôn ngữ phổ biến: Pháp, Đức, Tây Ban Nha, Nhật, Hàn, Trung (giản thể)
@@ -783,7 +813,12 @@ done
 if [ -d /usr/share/plymouth/themes ] && [ -s /usr/share/backgrounds/bytwx/bytwx-logo-256.png ]; then
   PTHEME=/usr/share/plymouth/themes/bytwx
   mkdir -p "$PTHEME"
-  cp /usr/share/backgrounds/bytwx/bytwx-logo-256.png "$PTHEME/bytwx-logo.png"
+  # Logo TRẮNG trên nền tối (cùng bộ logo với giao diện Fluent Dark)
+  if [ -s /usr/share/backgrounds/bytwx/bytwx-logo-white-256.png ]; then
+    cp /usr/share/backgrounds/bytwx/bytwx-logo-white-256.png "$PTHEME/bytwx-logo.png"
+  else
+    cp /usr/share/backgrounds/bytwx/bytwx-logo-256.png "$PTHEME/bytwx-logo.png"
+  fi
   cat > "$PTHEME/bytwx.plymouth" <<'EOF'
 [Plymouth Theme]
 Name=BytwX
@@ -795,8 +830,8 @@ ImageDir=/usr/share/plymouth/themes/bytwx
 ScriptFile=/usr/share/plymouth/themes/bytwx/bytwx.script
 EOF
   cat > "$PTHEME/bytwx.script" <<'EOF'
-Window.SetBackgroundTopColor (0.04, 0.04, 0.05);
-Window.SetBackgroundBottomColor (0.04, 0.04, 0.05);
+Window.SetBackgroundTopColor (0.086, 0.090, 0.106);
+Window.SetBackgroundBottomColor (0.063, 0.067, 0.078);
 
 logo.image = Image ("bytwx-logo.png");
 logo.sprite = Sprite (logo.image);
@@ -821,6 +856,17 @@ fun display_password_callback (prompt, bullets) {
 Plymouth.SetDisplayNormalFunction (display_normal_callback);
 Plymouth.SetDisplayPasswordFunction (display_password_callback);
 EOF
+  # Đăng ký theme vào update-alternatives với ưu tiên cao (200) TRƯỚC khi rebuild initramfs,
+  # để Plymouth không quay về theme mặc định (text/spinner) khi gói plymouth cập nhật.
+  if command -v update-alternatives >/dev/null 2>&1; then
+    if update-alternatives --install /usr/share/plymouth/themes/default.plymouth \
+         default.plymouth "$PTHEME/bytwx.plymouth" 200 >/dev/null 2>&1; then
+      update-alternatives --set default.plymouth "$PTHEME/bytwx.plymouth" >/dev/null 2>&1 || true
+      log "Đã đăng ký Plymouth theme bytwx vào update-alternatives (ưu tiên 200)"
+    else
+      warn "update-alternatives default.plymouth thất bại — vẫn thử plymouth-set-default-theme"
+    fi
+  fi
   if [ -x /usr/sbin/plymouth-set-default-theme ]; then
     if /usr/sbin/plymouth-set-default-theme bytwx >/dev/null 2>&1; then
       log "Đã đặt Plymouth theme = bytwx (rebuild initramfs...)"

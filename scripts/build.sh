@@ -98,6 +98,8 @@ brand_boot_cfg() {
   $SUDO sed -i -E \
     -e '/^[[:space:]]*(menuentry|submenu|menu[[:space:]]+label|menu[[:space:]]+title|MENU[[:space:]]+LABEL|MENU[[:space:]]+TITLE|label|LABEL)[[:space:]]/ s/Linux Mint 27 "Adrien"/BytwX '"${OS_VERSION}"'/g' \
     -e '/^[[:space:]]*(menuentry|submenu|menu[[:space:]]+label|menu[[:space:]]+title|MENU[[:space:]]+LABEL|MENU[[:space:]]+TITLE|label|LABEL)[[:space:]]/ s/Linux Mint 27/BytwX '"${OS_VERSION}"'/g' \
+    -e '/^[[:space:]]*(menuentry|submenu|menu[[:space:]]+label|menu[[:space:]]+title|MENU[[:space:]]+LABEL|MENU[[:space:]]+TITLE|label|LABEL)[[:space:]]/ s/Start Linux Mint/Start BytwX '"${OS_VERSION}"'/g' \
+    -e '/^[[:space:]]*(menuentry|submenu|menu[[:space:]]+label|menu[[:space:]]+title|MENU[[:space:]]+LABEL|MENU[[:space:]]+TITLE|label|LABEL)[[:space:]]/ s/Welcome to Linux Mint/Welcome to BytwX/g' \
     "$f" 2>/dev/null || true
 }
 BOOT_BRANDED=0
@@ -106,6 +108,31 @@ while IFS= read -r -d '' f; do
   BOOT_BRANDED=$((BOOT_BRANDED + 1))
 done < <(find "$ISO_DIR" -type f \( -name 'grub.cfg' -o -name 'isolinux.cfg' -o -name 'txt.cfg' -o -name 'menu.cfg' \) -print0 2>/dev/null)
 log "Đã đổi tiêu đề menu boot thành 'Start BytwX ${OS_VERSION}...' trong ${BOOT_BRANDED} file cấu hình GRUB/ISOLINUX"
+
+# 4b-2) Ảnh nền menu boot: nền tối + logo BytwX trắng (ISOLINUX vesamenu 640x480 + GRUB theme 800x600)
+if [ -n "${DESKTOP_DIR:-}" ] && [ -s "$DESKTOP_DIR/branding/bytwx-boot-splash.png" ] \
+   && [ -s "$DESKTOP_DIR/branding/bytwx-boot-splash-grub.png" ]; then
+  if [ -f "$ISO_DIR/isolinux/splash.png" ]; then
+    $SUDO install -m 0644 "$DESKTOP_DIR/branding/bytwx-boot-splash.png" "$ISO_DIR/isolinux/splash.png"
+    log "Đã thay nền menu ISOLINUX bằng ảnh BytwX (nền tối + logo trắng)"
+  fi
+  if [ -d "$ISO_DIR/boot/grub" ]; then
+    $SUDO install -m 0644 "$DESKTOP_DIR/branding/bytwx-boot-splash-grub.png" "$ISO_DIR/boot/grub/splash.png"
+    GRUB_THEME_TXT="$ISO_DIR/boot/grub/live-theme/theme.txt"
+    if [ -f "$GRUB_THEME_TXT" ]; then
+      $SUDO chmod u+w "$GRUB_THEME_TXT" 2>/dev/null || true
+      $SUDO sed -i -E \
+        -e 's/^title-text:.*/title-text: "BytwX '"${OS_VERSION}"' - Live Boot Menu"/' \
+        -e 's/^title-color:.*/title-color: "#f3f3f3"/' \
+        -e 's/^([[:space:]]*selected_item_color[[:space:]]*=[[:space:]]*).*/\1"#60cdff"/' \
+        -e 's/^([[:space:]]*fg_color[[:space:]]*=[[:space:]]*).*/\1"#60cdff"/' \
+        "$GRUB_THEME_TXT" 2>/dev/null || true
+    fi
+    log "Đã thêm nền GRUB + tiêu đề BytwX (logo trắng trên nền tối)"
+  fi
+else
+  log "CẢNH BÁO: thiếu branding/bytwx-boot-splash*.png — giữ nguyên nền menu boot gốc"
+fi
 
 # ---------- 5. Bung squashfs ----------
 log "Bung filesystem.squashfs -> $ROOTFS (vài phút) ..."
@@ -149,6 +176,32 @@ if [ -n "${DESKTOP_DIR:-}" ] && [ -d "$DESKTOP_DIR" ]; then
       log "  đã chép: xfce-settings -> ${home_dir#"$ROOTFS"}/.config (chủ $home_owner)"
     done < <($SUDO find "$ROOTFS/home" -mindepth 1 -maxdepth 1 -type d ! -name lost+found -print0 2>/dev/null)
   fi
+  # Biểu tượng Desktop + Templates: /etc/skel cho user mới; mọi home hiện có (gồm user live /home/mint)
+  # nhận thêm biểu tượng "Cài đặt lên máy" (skel/Desktop-live).
+  copy_if_nonempty "$DESKTOP_DIR/skel/Desktop"   "$ROOTFS/etc/skel/Desktop"
+  copy_if_nonempty "$DESKTOP_DIR/skel/Templates" "$ROOTFS/etc/skel/Templates"
+  if [ -d "$DESKTOP_DIR/skel" ] && [ -d "$ROOTFS/home" ]; then
+    while IFS= read -r -d '' home_dir; do
+      home_owner="$($SUDO stat -c '%u:%g' "$home_dir")"
+      for sub in Desktop Templates; do
+        if [ -d "$DESKTOP_DIR/skel/$sub" ]; then
+          $SUDO mkdir -p "$home_dir/$sub"
+          $SUDO rsync -a --exclude='.gitkeep' "$DESKTOP_DIR/skel/$sub/" "$home_dir/$sub/"
+        fi
+      done
+      if [ -d "$DESKTOP_DIR/skel/Desktop-live" ]; then
+        $SUDO mkdir -p "$home_dir/Desktop"
+        $SUDO rsync -a --exclude='.gitkeep' "$DESKTOP_DIR/skel/Desktop-live/" "$home_dir/Desktop/"
+      fi
+      $SUDO chown -R "$home_owner" "$home_dir/Desktop" "$home_dir/Templates" 2>/dev/null || true
+      log "  đã chép: skel/Desktop + Templates (+ Desktop-live) -> ${home_dir#"$ROOTFS"}"
+    done < <($SUDO find "$ROOTFS/home" -mindepth 1 -maxdepth 1 -type d ! -name lost+found -print0 2>/dev/null)
+  fi
+  # .desktop trên Desktop cần quyền thực thi để xfdesktop hiển thị biểu tượng
+  $SUDO chmod +x "$ROOTFS"/etc/skel/Desktop/*.desktop 2>/dev/null || true
+  for d in "$ROOTFS"/home/*/Desktop; do
+    if [ -d "$d" ]; then $SUDO chmod +x "$d"/*.desktop 2>/dev/null || true; fi
+  done
   copy_if_nonempty "$DESKTOP_DIR/wallpaper"     "$ROOTFS/usr/share/backgrounds/bytwx"
   copy_if_nonempty "$DESKTOP_DIR/branding/logo" "$ROOTFS/usr/share/backgrounds/bytwx"
   copy_if_nonempty "$DESKTOP_DIR/lightdm"       "$ROOTFS/etc/lightdm"
@@ -167,6 +220,14 @@ if [ -n "${DESKTOP_DIR:-}" ] && [ -d "$DESKTOP_DIR" ]; then
     $SUDO install -D -m 0644 "$DESKTOP_DIR/configs/picom.conf" "$ROOTFS/etc/xdg/bytwx/picom.conf"
     log "  đã cài: configs/picom.conf -> /etc/xdg/bytwx/picom.conf"
   fi
+
+  # Bảng màu Fluent (Dark/Light) do customize.sh nối vào cuối gtk.css của theme Fluent
+  for pc in bytwx-palette.css bytwx-palette-light.css; do
+    if [ -s "$DESKTOP_DIR/configs/$pc" ]; then
+      $SUDO install -D -m 0644 "$DESKTOP_DIR/configs/$pc" "$ROOTFS/etc/xdg/bytwx/$pc"
+      log "  đã cài: configs/$pc -> /etc/xdg/bytwx/$pc"
+    fi
+  done
 
   # Script hỗ trợ (cài vào /usr/local/bin):
   #   bytwx-desktop-fallback — đặt wallpaper theo tên monitor THẬT (XFCE 4.20) + an toàn compositor
@@ -211,7 +272,22 @@ if [ -n "${DESKTOP_DIR:-}" ] && [ -d "$DESKTOP_DIR" ]; then
     usr/local/bin/bytwx-effects \
     etc/skel/.config/autostart/bytwx-desktop-fallback.desktop \
     etc/skel/.config/starship.toml \
-    etc/skel/.config/xfce4/panel/launcher-3/browser.desktop \
+    usr/share/backgrounds/bytwx/bytwx-logo-white-256.png \
+    etc/xdg/bytwx/bytwx-palette.css \
+    etc/xdg/bytwx/bytwx-palette-light.css \
+    etc/skel/Desktop/cai-dat-bytwx.desktop \
+    etc/skel/Desktop/may-tinh-nay.desktop \
+    etc/skel/Templates/ghi-chu.txt \
+    etc/skel/.config/Thunar/uca.xml \
+    etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/thunar.xml \
+    etc/skel/.config/xfce4/panel/launcher-3/firefox.desktop \
+    etc/skel/.config/xfce4/panel/launcher-3/thunar.desktop \
+    etc/skel/.config/xfce4/panel/launcher-3/xfce4-terminal.desktop \
+    etc/skel/.config/xfce4/panel/launcher-3/xed.desktop \
+    etc/skel/.config/xfce4/panel/launcher-3/bytwx-center.desktop \
+    etc/skel/.config/xfce4/panel/launcher-3/bytwx-update.desktop \
+    etc/skel/.config/xfce4/panel/launcher-3/bytwx-security.desktop \
+    etc/skel/.config/xfce4/panel/launcher-3/xfce4-settings-manager.desktop \
     etc/skel/.config/xfce4/panel/docklike-3.rc \
     etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-panel.xml \
     etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-desktop.xml \

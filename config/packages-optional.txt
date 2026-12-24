@@ -45,29 +45,19 @@ qt5-gtk-platformtheme
 qt6-gtk-platformtheme
 
 # --- Ổ đĩa: định dạng & kiểm tra đĩa (exFAT, NTFS, Btrfs, XFS, 7z, GUI Disks) ---
-exfatprogs
-ntfs-3g
 dosfstools
 btrfs-progs
 xfsprogs
 nvme-cli
-p7zip-full
 7zip
 unzip
-gnome-disk-utility
 
 # --- Ảnh & đa phương tiện: thumbnail HEIC/HEIF, WebP, RAW; codec video ---
 tumbler
-tumbler-plugins-extra
-heif-gdk-pixbuf
-heif-thumbnailer
-webp-pixbuf-loader
 raw-thumbnailer
 gstreamer1.0-libav
 gstreamer1.0-plugins-good
 gstreamer1.0-plugins-bad
-thunar-archive-plugin
-file-roller
 
 # --- GPU: giải mã video phần cứng + công cụ kiểm tra ---
 intel-media-va-driver
@@ -80,20 +70,17 @@ libreoffice-gtk3
 autorandr
 
 # --- Firmware: cập nhật firmware & vi mã CPU (kho không có thì cảnh báo, bỏ qua) ---
-fwupd
 
 # --- Phần cứng mở rộng (kho có thì cài, thiếu chỉ cảnh báo) ---
 # memtester: test RAM khi nghi hỏng | cpuid: chi tiết CPU | v4l-utils: webcam
 # libspa-0.2-bluetooth: BT audio khi dùng PipeWire; pulseaudio-module-bluetooth: khi dùng PulseAudio
-# printer-driver-all + simple-scan + sane-utils: in & quét | mdadm: RAID | udftools: UDF/BD-R
+# sane-utils: quét | mdadm: RAID | udftools: UDF/BD-R (máy in & quét đã đưa vào packages-add.txt)
 # hw-probe: gửi probe phần cứng lên Linux-Hardware.org (tùy chọn privacy)
 memtester
 cpuid
 v4l-utils
 libspa-0.2-bluetooth
 pulseaudio-module-bluetooth
-printer-driver-all
-simple-scan
 sane-utils
 mdadm
 udftools

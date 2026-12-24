@@ -153,7 +153,9 @@ for p in zram-tools fonts-inter fonts-noto-color-emoji fonts-jetbrains-mono \
   redshift libnotify-bin linux-firmware inxi lshw dmidecode usbutils gparted \
   bibata-cursor-theme cups printer-driver-all system-config-printer \
   file-roller p7zip-full unrar gamemode mangohud simple-scan \
-  xfce4-taskmanager orca espeak-ng; do
+  xfce4-taskmanager orca espeak-ng fonts-be-vietnam-pro fwupd \
+  thunar-archive-plugin tumbler-plugins-extra heif-gdk-pixbuf webp-pixbuf-loader \
+  exfatprogs ntfs-3g gnome-disk-utility celluloid; do
   dpkg -s "$p" >/dev/null 2>&1 || CORE_MISSING="$CORE_MISSING $p"
 done
 if [ -n "$CORE_MISSING" ]; then
@@ -195,8 +197,8 @@ THEME_LIGHT="BytwX-Fluent-Light"
 ICON_THEME="Fluent-dark"
 ICON_THEME_LIGHT="Fluent"
 CURSOR_THEME="Bibata-Modern-Ice"   # gói bibata-cursor-theme (GPL-3.0) — không dùng Concept 3 (giấy phép cấm phân phối lại)
-FONT="Inter 10"
-FONT_BOLD="Inter Bold 10"
+FONT="Be Vietnam Pro 10"
+FONT_BOLD="Be Vietnam Pro Bold 10"
 MONO_FONT="JetBrains Mono 10"
 TERM_FONT="JetBrains Mono 11"
 
@@ -311,8 +313,8 @@ done
 log "  Con trỏ ${CURSOR_THEME}: đã chuẩn hoá alias (copy, alias, cell, context-menu, vertical-text, zoom…)"
 
 # --- 4d) Font: kiểm tra Inter / JetBrains Mono (có fallback rõ ràng) ---
-if command -v fc-list >/dev/null 2>&1 && ! fc-list 2>/dev/null | grep -qi 'Inter'; then
-  warn "Không thấy font Inter — fallback Noto Sans"
+if command -v fc-list >/dev/null 2>&1 && ! fc-list 2>/dev/null | grep -qi 'Be Vietnam Pro'; then
+  warn "Không thấy font Be Vietnam Pro — fallback Noto Sans"
   FONT="Noto Sans 10"; FONT_BOLD="Noto Sans Bold 10"
 fi
 if command -v fc-list >/dev/null 2>&1 && ! fc-list 2>/dev/null | grep -qi 'JetBrains Mono'; then
@@ -350,6 +352,8 @@ for cfg in /etc/skel/.config /home/*/.config; do
       -e "s/BytwX-Cursor-Light/${CURSOR_THEME}/g" \
       -e "s/Bibata-Modern-Ice/${CURSOR_THEME}/g" \
       -e "s/Inter Bold 10/${FONT_BOLD}/g" \
+      -e "s/Be Vietnam Pro Bold 10/${FONT_BOLD}/g" \
+      -e "s/\"Be Vietnam Pro 10\"/\"${FONT}\"/g" \
       -e "s/\"Inter 10\"/\"${FONT}\"/g" \
       -e "s/JetBrains Mono 10/${MONO_FONT}/g" \
       "$f" || true
@@ -537,13 +541,22 @@ done
 
 # Tắt gửi báo cáo lỗi + quét virus thường trú (tiết kiệm RAM; ClamAV chỉ quét theo yêu cầu trong bytwx-security)
 for unit in whoopsie.service apport.service clamav-daemon.service clamav-daemon.socket \
-            clamav-freshclam.service clamav-freshclam.timer clamd.service; do
+            clamd.service; do
   if systemctl list-unit-files "$unit" 2>/dev/null | awk 'NR>1 {print $1}' | grep -qx "$unit"; then
     systemctl disable "$unit" >/dev/null 2>&1 || true
     systemctl mask "$unit" >/dev/null 2>&1 || true
     log "Đã tắt + khoá dịch vụ '$unit' (bật lại: systemctl unmask $unit)"
   fi
 done
+
+# clamav-freshclam.timer: VẪN GIỮ để DB virus tự cập nhật nhẹ 1 lần/ngày
+# (clamav-daemon đã tắt nên không tốn RAM thường trú; DB cũ làm điểm an toàn bị trừ điểm).
+if systemctl list-unit-files clamav-freshclam.timer 2>/dev/null | awk 'NR>1 {print $1}' | grep -qx 'clamav-freshclam.timer'; then
+  systemctl unmask clamav-freshclam.timer >/dev/null 2>&1 || true
+  systemctl unmask clamav-freshclam.service >/dev/null 2>&1 || true
+  systemctl enable clamav-freshclam.timer >/dev/null 2>&1 || true
+  log "Đã bật clamav-freshclam.timer (DB virus tự cập nhật 1 lần/ngày, không tốn RAM thường trú)"
+fi
 
 # AppArmor: bật sẵn (Ubuntu/Mint thường đã bật; đây là lớp bảo vệ bổ sung cho bytwx-security)
 if [ -f /lib/systemd/system/apparmor.service ] || [ -f /usr/lib/systemd/system/apparmor.service ]; then
@@ -557,12 +570,17 @@ fi
 if command -v ufw >/dev/null 2>&1; then
   ufw default deny incoming >/dev/null 2>&1 || true
   ufw default allow outgoing >/dev/null 2>&1 || true
-  # Cổng LocalSend (gửi tệp với điện thoại trong Wi-Fi nội bộ) — mở sẵn cả TCP + UDP
-  ufw allow 53317/tcp >/dev/null 2>&1 || true
-  ufw allow 53317/udp >/dev/null 2>&1 || true
+  # Cổng LocalSend (gửi tệp với điện thoại trong Wi-Fi nội bộ) — CHỈ trong mạng LAN,
+  # không mở cho Internet. Dọn rule toàn cục cũ (nếu có) rồi thêm 3 dải mạng riêng × TCP/UDP.
+  ufw delete allow 53317/tcp >/dev/null 2>&1 || true
+  ufw delete allow 53317/udp >/dev/null 2>&1 || true
+  for net in 192.168.0.0/16 10.0.0.0/8 172.16.0.0/12; do
+    ufw allow from "$net" to any port 53317 proto tcp >/dev/null 2>&1 || true
+    ufw allow from "$net" to any port 53317 proto udp >/dev/null 2>&1 || true
+  done
   if ufw --force enable >/dev/null 2>&1; then
     log "UFW đã bật mặc định (deny incoming, allow outgoing)"
-    log "Đã mở cổng 53317 TCP/UDP cho LocalSend trong tường lửa"
+    log "Đã mở cổng 53317 cho LocalSend — chỉ trong mạng LAN (192.168.0.0/16, 10.0.0.0/8, 172.16.0.0/12)"
   else
     warn "ufw --force enable lỗi trong chroot — ghi ENABLED=yes vào /etc/ufw/ufw.conf"
   fi

@@ -38,8 +38,8 @@ mesa-utils
 usbutils
 gparted
 
-# --- Font giao diện Fluent (bắt buộc) ---
-fonts-inter
+# --- Font giao diện (bắt buộc): Be Vietnam Pro — tiếng Việt đẹp, Fluent vẫn dùng ---
+fonts-be-vietnam-pro
 fonts-jetbrains-mono
 fonts-noto-color-emoji
 
@@ -91,3 +91,19 @@ espeak-ng
 
 # --- Trình quản lý tác vụ (Mission Center fallback) ---
 xfce4-taskmanager
+
+# --- Hiển thị & định dạng tệp (thumbnail HEIF/WebP, nén trong Thunar, firmware) ---
+fwupd
+heif-gdk-pixbuf
+heif-thumbnailer
+webp-pixbuf-loader
+tumbler-plugins-extra
+thunar-archive-plugin
+
+# --- Ổ đĩa: exFAT / NTFS + Quản lý đĩa (GNOME Disks) ---
+exfatprogs
+ntfs-3g
+gnome-disk-utility
+
+# --- Trình phát video nhẹ mặc định ---
+celluloid

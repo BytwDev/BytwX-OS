@@ -31,7 +31,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Lấy mã nguồn
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
 
       - name: bash -n mọi script
         run: |
@@ -67,12 +67,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Lấy mã nguồn (đủ lịch sử cho gitleaks)
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
         with:
           fetch-depth: 0
 
       - name: Gitleaks — quét secret/token/key trong repo (CHẶN build)
-        uses: gitleaks/gitleaks-action@v2
+        uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7  # v2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -83,12 +83,12 @@ jobs:
     timeout-minutes: 180
     steps:
       - name: Lấy mã nguồn
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
 
       - name: Lấy giao diện từ BytwX-Desktop
         # Không cần checkout BytwX-Tools/Packages: mã nguồn công cụ đi vào ISO qua
         # gói .deb tải từ Releases (fetch-custom-debs.sh), không vào trực tiếp.
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
         with:
           repository: BytwDev/BytwX-Desktop
           path: desktop
@@ -153,7 +153,7 @@ jobs:
 
       - name: Lưu ISO (chia nhỏ) + checksum làm Artifact (khi không đẩy Release)
         if: ${{ github.event_name == 'workflow_dispatch' && !inputs.upload_release }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
         with:
           name: bytwx-iso
           retention-days: 14

@@ -92,6 +92,9 @@ espeak-ng
 # --- Trình quản lý tác vụ (Mission Center fallback) ---
 xfce4-taskmanager
 
+# --- Xác minh chữ ký kênh cập nhật (bytwx-update) ---
+minisign
+
 # --- Hiển thị & định dạng tệp (thumbnail HEIF/WebP, nén trong Thunar, firmware) ---
 fwupd
 heif-gdk-pixbuf

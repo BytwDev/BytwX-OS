@@ -139,7 +139,7 @@ log "Bung filesystem.squashfs -> $ROOTFS (vài phút) ..."
 $SUDO rm -rf "$ROOTFS"   # sudo: lần chạy trước để lại rootfs do root tạo
 $SUDO unsquashfs -d "$ROOTFS" "$ISO_DIR/casper/filesystem.squashfs" > "$WORK/unsquashfs.log" 2>&1 \
   || { tail -20 "$WORK/unsquashfs.log"; die "unsquashfs thất bại — xem work/unsquashfs.log"; }
-# sudo bắt buộc: file/dir từ ISO gốc là read-only (444/555) — đây chính là lỗi của run #1
+# sudo bắt buộc: file/dir từ ISO gốc là read-only (444/555)
 $SUDO rm -f "$ISO_DIR/casper/filesystem.squashfs"   # xóa bản gốc, giải phóng ~3.5 GB trước khi nén lại
 log "Rootfs chiếm: $(du -sh "$ROOTFS" 2>/dev/null | cut -f1)"
 
@@ -440,7 +440,7 @@ fi
 
 # ---------- 10. Unmount chroot trước khi nén (BẮT BUỘC) ----------
 # Nếu không unmount /dev /proc /sys trước mksquashfs, nó sẽ duyệt cả cây
-# pseudo-filesystem này trong rootfs -> nén "vô hạn" / timeout (đã gặp ở run #9).
+# pseudo-filesystem này trong rootfs -> nén "vô hạn" / timeout.
 $SUDO umount -lf "$ROOTFS/dev/pts" 2>/dev/null || true
 $SUDO umount -lf "$ROOTFS/proc"    2>/dev/null || true
 $SUDO umount -lf "$ROOTFS/sys"     2>/dev/null || true
@@ -483,7 +483,7 @@ $SUDO env "ISO_DIR=$ISO_DIR" bash -c 'cd "$ISO_DIR" && find . -type f ! -name md
 # không phải tự dựng bios.img/efi.img → ít rủi ro "ISO không boot" nhất cho v0.1.
 log "Đọc cấu hình boot từ ISO gốc ..."
 # as_mkisofs trả về MỖI TÙY CHỌN 1 DÒNG; phải giữ nguyên toàn bộ output,
-# không lấy "tail -n 1" (đó là lý do run #10 sai ở bước này).
+# không lấy "tail -n 1" — dòng cuối có thể là dòng tổng kết.
 BOOT_OPTS_RAW="$(xorriso -indev "$BASE_ISO" -report_el_torito as_mkisofs 2>"$WORK/report.log" | sed '/^$/d' || true)"
 [ -n "$BOOT_OPTS_RAW" ] || { cat "$WORK/report.log"; die "Không đọc được cấu hình boot từ ISO gốc."; }
 printf '%s\n' "$BOOT_OPTS_RAW" > "$WORK/boot-opts.txt"

@@ -1,0 +1,6 @@
+// BytwX — dọn kernel/gói cũ bằng cơ chế chuẩn của APT.
+// bytwx-clean chạy "apt-get autoremove --purge" khi người dùng bấm; conf dưới đây
+// bảo apt tự dọn phụ thuộc thừa sau mỗi lần remove và unattended-upgrades dọn gói không dùng.
+APT::Get::AutomaticRemove "1";
+Unattended-Upgrade::Remove-Unused-Dependencies "1";
+Unattended-Upgrade::Remove-New-Unused-Dependencies "1";

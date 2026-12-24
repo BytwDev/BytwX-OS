@@ -11,8 +11,7 @@
 # cho bất kỳ .deb nào tải được.
 #
 # LƯU Ý: tên file lấy từ asset .name (không phải basename của browser_download_url)
-# vì URL GitHub mã hóa dấu '+' thành '%2B' — nếu lấy từ URL, tên sẽ không khớp
-# dòng trong SHA256SUMS (lỗi đã gặp ở run #8).
+# vì URL GitHub mã hóa dấu '+' thành '%2B' — nếu lấy từ URL, tên sẽ không khớp dòng trong SHA256SUMS.
 
 set -euo pipefail
 
@@ -114,7 +113,7 @@ for repo in $REPOS; do
       die "$repo ($RELEASE_TAG): SHA256 KHÔNG khớp cho $NAME (mong đợi $EXPECTED_LC, nhận $ACTUAL)."
     fi
     mv "$DEST/$NAME.part" "$DEST/$NAME"
-    log "  ✓ SHA256 khớp: $NAME"
+    log "  SHA256 khớp: $NAME"
     FETCHED=$((FETCHED + 1))
     REPO_DEBS=$((REPO_DEBS + 1))
   done <<< "$DEB_LINES"

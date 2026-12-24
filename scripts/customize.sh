@@ -154,7 +154,7 @@ for p in zram-tools fonts-inter fonts-noto-color-emoji fonts-jetbrains-mono \
   redshift libnotify-bin linux-firmware inxi lshw dmidecode usbutils gparted \
   bibata-cursor-theme cups printer-driver-all system-config-printer \
   file-roller p7zip-full unrar gamemode mangohud simple-scan \
-  xfce4-taskmanager orca espeak-ng fonts-be-vietnam-pro fwupd \
+  xfce4-taskmanager orca espeak-ng fwupd \
   thunar-archive-plugin tumbler-plugins-extra heif-gdk-pixbuf webp-pixbuf-loader \
   exfatprogs ntfs-3g gnome-disk-utility celluloid; do
   dpkg -s "$p" >/dev/null 2>&1 || CORE_MISSING="$CORE_MISSING $p"

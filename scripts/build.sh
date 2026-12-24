@@ -356,6 +356,30 @@ clone_theme_src https://github.com/vinceliuice/Fluent-icon-theme.git  "$WORK/flu
 [ -f "$ROOTFS/tmp/win11-icon/install.sh" ] || die "Thiếu /tmp/win11-icon/install.sh sau khi nạp mã nguồn."
 [ -f "$ROOTFS/tmp/fluent-icon/install.sh" ] || die "Thiếu /tmp/fluent-icon/install.sh sau khi nạp mã nguồn."
 
+# ---------- 6e. Font Be Vietnam Pro (font thương hiệu BytwX) ----------
+# KHÔNG có gói APT tên fonts-be-vietnam-pro trong kho Ubuntu 26.04/Mint 27 (đã xác minh
+# trên build thật: "E: Unable to locate package"). Tải thẳng từ nguồn gốc OFL chính thức
+# github.com/google/fonts (ofl/bevietnampro) và cài vào /usr/share/fonts — thiếu là DỪNG BUILD.
+FONT_DIR="$ROOTFS/usr/share/fonts/truetype/be-vietnam-pro"
+FONT_BASE="https://raw.githubusercontent.com/google/fonts/main/ofl/bevietnampro"
+$SUDO mkdir -p "$FONT_DIR"
+for f in BeVietnamPro-Regular.ttf BeVietnamPro-Italic.ttf BeVietnamPro-Bold.ttf \
+         BeVietnamPro-BoldItalic.ttf BeVietnamPro-Medium.ttf BeVietnamPro-SemiBold.ttf; do
+  dest="$FONT_DIR/$f"
+  if ! wget -q --timeout=60 --tries=3 -O "$dest" "$FONT_BASE/$f"; then
+    rm -f "$dest"
+    die "Không tải được font Be Vietnam Pro ($f) từ google/fonts — dừng build (font là bộ nhận diện BytwX)."
+  fi
+  # Kiểm tra thật sự là TrueType: magic '00010000' ở offset 0 và dung lượng hợp lý (>20 KB)
+  if [ "$(head -c 4 "$dest" | od -An -tx1 | tr -d ' \n')" != "00010000" ] \
+     || [ "$(stat -c %s "$dest")" -lt 20000 ]; then
+    rm -f "$dest"
+    die "File font $f không phải TTF hợp lệ — dừng build."
+  fi
+  log "  font: $f ($(stat -c %s "$dest") bytes, sha256 $(sha256sum "$dest" | cut -d' ' -f1))"
+done
+log "Đã cài font Be Vietnam Pro (6 file) vào /usr/share/fonts/truetype/be-vietnam-pro"
+
 # ---------- 7. Chuẩn bị chroot ----------
 # DNS cho apt trong chroot; lưu trạng thái gốc để khôi phục khi thoát
 RESOLV="$ROOTFS/etc/resolv.conf"

@@ -39,7 +39,9 @@ usbutils
 gparted
 
 # --- Font giao diện (bắt buộc): Be Vietnam Pro — tiếng Việt đẹp, Fluent vẫn dùng ---
-fonts-be-vietnam-pro
+# CHÚ Ý: fonts-be-vietnam-pro KHÔNG có trong kho Ubuntu 26.04/Mint 27 (apt: "Unable to
+# locate package"). build.sh tải 6 file TTF từ nguồn gốc OFL chính thức github.com/google/fonts
+# vào /usr/share/fonts/truetype/be-vietnam-pro/ (thiếu là DỪNG BUILD). Fonts-jetbrains-mono + emoji có gói APT.
 fonts-jetbrains-mono
 fonts-noto-color-emoji
 

@@ -69,8 +69,9 @@ wmctrl
 redshift
 libnotify-bin
 
-# --- Con trỏ chuột Bibata (GPL-3.0) — thay bộ Concept 3 (giấy phép cấm phân phối lại) ---
-bibata-cursor-theme
+# Con trỏ Bibata KHÔNG cài gói Ubuntu bibata-cursor-theme — nó xung đột file
+# (cursor.theme) với mint-cursor-themes có sẵn trong ISO Mint 27, và bộ Mint
+# đã chứa đủ Bibata-Modern-Ice + Bibata-Modern-Classic (đã kiểm chứng).
 
 # --- Máy in & máy quét (bytwx-center › Máy in và máy quét) ---
 cups

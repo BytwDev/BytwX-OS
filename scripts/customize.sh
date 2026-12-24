@@ -7,7 +7,7 @@
 #   3) Gói .deb tự build (BytwX-Packages) + apt-mark hold
 #   4) Giao diện mặc định LIGHT MODE kiểu Windows 11: theme BytwX-Fluent-Light (+ bản Tối để đổi),
 #      icon MÀU Win11 (sáng) / Win11-dark (tối) làm mặc định, Fluent làm dự phòng,
-#      con trỏ Bibata-Modern-Ice (bibata-cursor-theme, GPL-3.0),
+#      con trỏ Bibata-Modern-Ice (từ mint-cursor-themes có sẵn trong ISO, GPL-3.0),
 #      font Be Vietnam Pro/JetBrains Mono, gtk-4.0 symlink cho libadwaita, Qt theo GTK (gtk3)
 #   5) zram (zstd) + sysctl bộ nhớ (dirty_ratio=10, inotify, BBR+fq) + sysctl bảo mật
 #   6) Tối ưu SSD/log: fstrim.timer, journald 150 MB, EarlyOOM, power-profiles-daemon,
@@ -152,7 +152,7 @@ for p in zram-tools fonts-inter fonts-noto-color-emoji fonts-jetbrains-mono \
          flameshot btop sassc clamav ufw apparmor timeshift earlyoom power-profiles-daemon \
   xfce4-clipman-plugin rofi tesseract-ocr tesseract-ocr-vie xclip qrencode xdotool wmctrl \
   redshift libnotify-bin linux-firmware inxi lshw dmidecode usbutils gparted \
-  bibata-cursor-theme cups printer-driver-all system-config-printer \
+  cups printer-driver-all system-config-printer \
   file-roller p7zip-full unrar gamemode mangohud simple-scan \
   xfce4-taskmanager orca espeak-ng fwupd \
   thunar-archive-plugin tumbler-plugins-extra heif-gdk-pixbuf webp-pixbuf-loader \
@@ -200,7 +200,7 @@ ICON_THEME="Win11"          # bộ icon màu bản sáng (Win11-icon-theme, GPL-
 ICON_THEME_DARK="Win11-dark" # bản tối để bytwx-layout dark dùng
 ICON_FALLBACK="Fluent"       # dự phòng khi thiếu Win11 (Fluent-icon-theme, GPL-3.0)
 ICON_FALLBACK_DARK="Fluent-dark"
-CURSOR_THEME="Bibata-Modern-Ice"   # gói bibata-cursor-theme (GPL-3.0) — không dùng Concept 3 (giấy phép cấm phân phối lại)
+CURSOR_THEME="Bibata-Modern-Ice"   # từ mint-cursor-themes (GPL-3.0) — không dùng Concept 3 (giấy phép cấm phân phối lại)
 FONT="Be Vietnam Pro 10"
 FONT_BOLD="Be Vietnam Pro Bold 10"
 MONO_FONT="JetBrains Mono 10"
@@ -311,7 +311,7 @@ BYTWXCSS
 done
 log "  Bảng màu Fluent + CSS hiệu ứng (hover mượt + chỉ báo taskbar) đã thêm"
 
-# --- 4c) Con trỏ Bibata-Modern-Ice (gói bibata-cursor-theme, giấy phép GPL-3.0) ---
+# --- 4c) Con trỏ Bibata-Modern-Ice (gói mint-cursor-themes có sẵn trong ISO, giấy phép GPL-3.0) ---
 if [ -d "/usr/share/icons/${CURSOR_THEME}/cursors" ] \
    && [ -n "$(find "/usr/share/icons/${CURSOR_THEME}/cursors" -maxdepth 1 -type f -print -quit 2>/dev/null)" ]; then
   log "  Con trỏ ${CURSOR_THEME} đã có (cursors đầy đủ)"
@@ -321,7 +321,7 @@ else
     CURSOR_THEME="Bibata-Modern-Classic"
     warn "Không có Bibata-Modern-Ice — fallback Bibata-Modern-Classic"
   else
-    die "Thiếu bộ con trỏ Bibata (bibata-cursor-theme chưa cài?) — dừng build."
+    die "Thiếu bộ con trỏ Bibata (mint-cursor-themes bị gỡ khỏi rootfs?) — dừng build."
   fi
 fi
 # Gắn đủ tên con trỏ chuẩn (Xcursor) mà một số bản Bibata thiếu, để mọi toolkit hiển thị đồng nhất

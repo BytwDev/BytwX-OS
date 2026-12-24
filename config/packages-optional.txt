@@ -32,7 +32,9 @@ zip
 zenity
 sticky
 
-# --- Âm thanh PipeWire (nếu Mint 27 còn dùng PulseAudio thì gói này chỉ cảnh báo, không gỡ PulseAudio) ---
+# --- Âm thanh PipeWire (Mint 27 mặc định PipeWire) ---
+# CHÚ Ý: KHÔNG cài pulseaudio-module-bluetooth — sẽ kéo PulseAudio vào cùng hệ thống
+# đang chạy PipeWire và xung đột 2 stack âm thanh. Bluetooth audio dùng libspa-0.2-bluetooth.
 pipewire
 wireplumber
 
@@ -69,18 +71,15 @@ libreoffice-gtk3
 # --- Màn hình: tự động xoay/cấu hình (ánh sáng đêm redshift đã đưa vào packages-add) ---
 autorandr
 
-# --- Firmware: cập nhật firmware & vi mã CPU (kho không có thì cảnh báo, bỏ qua) ---
-
 # --- Phần cứng mở rộng (kho có thì cài, thiếu chỉ cảnh báo) ---
 # memtester: test RAM khi nghi hỏng | cpuid: chi tiết CPU | v4l-utils: webcam
-# libspa-0.2-bluetooth: BT audio khi dùng PipeWire; pulseaudio-module-bluetooth: khi dùng PulseAudio
+# libspa-0.2-bluetooth: BT audio cho PipeWire (Mint 27 mặc định PipeWire)
 # sane-utils: quét | mdadm: RAID | udftools: UDF/BD-R (máy in & quét đã đưa vào packages-add.txt)
 # hw-probe: gửi probe phần cứng lên Linux-Hardware.org (tùy chọn privacy)
 memtester
 cpuid
 v4l-utils
 libspa-0.2-bluetooth
-pulseaudio-module-bluetooth
 sane-utils
 mdadm
 udftools

@@ -147,7 +147,8 @@ done
 
 # Hậu kiểm gói lõi — thiếu là DỪNG BUILD (không phát hành ISO thiếu tiếng Việt/theme/icon/tối ưu)
 CORE_MISSING=""
-for p in zram-tools fonts-inter fonts-noto-color-emoji fonts-jetbrains-mono \
+# fonts-inter đã bỏ (không dùng) — font giao diện là Be Vietnam Pro (build.sh tải từ google/fonts)
+for p in zram-tools fonts-noto-color-emoji fonts-jetbrains-mono \
          language-pack-vi language-pack-gnome-vi fcitx5 fcitx5-unikey fcitx5-frontend-gtk3 \
          flameshot btop sassc clamav ufw apparmor timeshift earlyoom power-profiles-daemon \
   xfce4-clipman-plugin rofi tesseract-ocr tesseract-ocr-vie xclip qrencode xdotool wmctrl \
@@ -336,7 +337,27 @@ for pair in $ALIAS_PAIRS; do
 done
 log "  Con trỏ ${CURSOR_THEME}: đã chuẩn hoá alias (copy, alias, cell, context-menu, vertical-text, zoom…)"
 
-# --- 4d) Font: kiểm tra Inter / JetBrains Mono (có fallback rõ ràng) ---
+# --- 4d) Font: /etc/fonts/local.conf + refresh cache trước khi kiểm tra ---
+# (build.sh đã tải Be Vietnam Pro vào rootfs; overlay/etc/fonts/local.conf thường có sẵn
+#  từ build.sh — chỉ ghi bù khi thiếu, cùng bộ tham số hinting/rgba/lcdfilter)
+if [ ! -f /etc/fonts/local.conf ]; then
+  mkdir -p /etc/fonts
+  cat > /etc/fonts/local.conf <<'EOF'
+<?xml version="1.0"?>
+<!DOCTYPE fontconfig SYSTEM "fonts.dtd">
+<fontconfig>
+  <!-- BytwX: render mảnh, rõ nét cho màn hình LCD (Be Vietnam Pro + JetBrains Mono) -->
+  <match target="font">
+    <edit name="hinting" mode="assign"><bool>true</bool></edit>
+    <edit name="hintstyle" mode="assign"><const>hintslight</const></edit>
+    <edit name="rgba" mode="assign"><const>rgb</const></edit>
+    <edit name="lcdfilter" mode="assign"><const>lcddefault</const></edit>
+  </match>
+</fontconfig>
+EOF
+  log "Đã tạo /etc/fonts/local.conf (hinting=true, hintstyle=hintslight, rgba=rgb, lcdfilter=lcddefault)"
+fi
+command -v fc-cache >/dev/null 2>&1 && fc-cache -f >/dev/null 2>&1 || true
 if command -v fc-list >/dev/null 2>&1 && ! fc-list 2>/dev/null | grep -qi 'Be Vietnam Pro'; then
   warn "Không thấy font Be Vietnam Pro — fallback Noto Sans"
   FONT="Noto Sans 10"; FONT_BOLD="Noto Sans Bold 10"
@@ -411,15 +432,41 @@ else
   warn "Không thấy $GTK4_SRC — bỏ qua symlink GTK4"
 fi
 
-# LightDM slick-greeter: đồng bộ theme/icon/cursor/font (nếu file do Desktop chép vào)
+# LightDM slick-greeter: đồng bộ theme/icon/cursor/font kiểu UPSERT —
+# khóa có hoạt động thì thay; khóa thiếu/bị comment thì bỏ comment/thêm ở cuối
+# (sed s/^key=/ chỉ khớp dòng hoạt động nên khóa bị comment sẽ bị bỏ qua — lỗi thầm lặng).
 if [ -f /etc/lightdm/slick-greeter.conf ]; then
-  sed -i \
-    -e "s/^theme-name=.*/theme-name=${THEME}/" \
-    -e "s/^icon-theme-name=.*/icon-theme-name=${ICON_THEME}/" \
-    -e "s/^background-color=.*/background-color=#f3f3f3/" \
-    -e "s/^cursor-theme-name=.*/cursor-theme-name=${CURSOR_THEME}/" \
-    -e "s/^font-name=.*/font-name=${FONT}/" \
-    /etc/lightdm/slick-greeter.conf || true
+  python3 - /etc/lightdm/slick-greeter.conf "$THEME" "$ICON_THEME" "$CURSOR_THEME" "$FONT" <<'PYGREETER'
+import io, sys
+path, theme, icon, cursor, font = sys.argv[1:6]
+updates = {
+    "theme-name": theme,
+    "icon-theme-name": icon,
+    "background-color": "#f3f3f3",
+    "cursor-theme-name": cursor,
+    "font-name": font,
+}
+lines = io.open(path, encoding="utf-8", errors="replace").read().splitlines()
+out, seen = [], set()
+for ln in lines:
+    s = ln.strip()
+    commented = s.startswith("#")
+    body = s.lstrip("#").strip() if commented else s
+    key = body.split("=", 1)[0].strip() if "=" in body else None
+    if commented and key in updates:
+        continue                            # bản comment của khóa cần upsert -> bỏ (thêm bản hoạt động ở cuối)
+    if not commented and key in updates:
+        if key not in seen:                 # khóa hoạt động đầu tiên -> thay bằng giá trị mới
+            seen.add(key)
+            out.append("%s=%s" % (key, updates[key]))
+        continue                            # khóa trùng -> bỏ
+    out.append(ln)
+for k, v in updates.items():
+    if k not in seen:
+        out.append("%s=%s" % (k, v))
+io.open(path, "w", encoding="utf-8", newline="\n").write("\n".join(out) + "\n")
+PYGREETER
+  log "slick-greeter.conf: upsert theme/icon/cursor/font + màu nền sáng (theme=${THEME}, icon=${ICON_THEME})"
 fi
 log "Theme=${THEME} · Icon=${ICON_THEME} · Cursor=${CURSOR_THEME} · Font=${FONT} · Mono=${MONO_FONT}"
 
@@ -499,12 +546,8 @@ net.ipv6.conf.default.accept_redirects = 0
 fs.protected_hardlinks = 1
 fs.protected_symlinks = 1
 kernel.yama.ptrace_scope = 1
-# Hạn mức inotify đủ cho IDE / watcher (VS Code, node, Flatpak) — vẫn có trần giới hạn
-fs.inotify.max_user_watches = 524288
-fs.inotify.max_user_instances = 1024
-# Mạng: BBR + fq giảm nghẽn trên đường truyền yếu (4G / WiFi)
-net.core.default_qdisc = fq
-net.ipv4.tcp_congestion_control = bbr
+# CHÚ Ý: inotify + BBR/fq nằm ở 99-bytwx.conf (tính năng, không phải bảo mật) —
+# không đặt trùng ở đây để tránh một khóa bị ghi 2 lần trong sysctl.d.
 EOF
 fi
 # Trong chroot chưa có đủ module mạng (BBR) — lỗi sysctl ở đây không được làm gãy build;
@@ -582,6 +625,13 @@ if systemctl list-unit-files clamav-freshclam.timer 2>/dev/null | awk 'NR>1 {pri
   systemctl unmask clamav-freshclam.service >/dev/null 2>&1 || true
   systemctl enable clamav-freshclam.timer >/dev/null 2>&1 || true
   log "Đã bật clamav-freshclam.timer (DB virus tự cập nhật 1 lần/ngày, không tốn RAM thường trú)"
+elif systemctl list-unit-files clamav-freshclam.service 2>/dev/null | awk 'NR>1 {print $1}' | grep -qx 'clamav-freshclam.service'; then
+  # Một số bản gói chỉ có .service không có .timer — vẫn bật để DB không bị bỏ rơi
+  systemctl unmask clamav-freshclam.service >/dev/null 2>&1 || true
+  systemctl enable clamav-freshclam.service >/dev/null 2>&1 || true
+  log "Không có clamav-freshclam.timer — đã bật clamav-freshclam.service (cập nhật DB lúc boot)"
+else
+  log "Không thấy clamav-freshclam.timer/.service — bỏ qua (chạy tay: sudo freshclam)"
 fi
 
 # AppArmor: bật sẵn (Ubuntu/Mint thường đã bật; đây là lớp bảo vệ bổ sung cho bytwx-security)
@@ -656,10 +706,17 @@ if [ -f /etc/default/grub ]; then
   else
     echo 'GRUB_DISTRIBUTOR="BytwX"' >> /etc/default/grub
   fi
-  # quiet splash: chỉ thêm khi dòng GRUB_CMDLINE_LINUX_DEFAULT chưa có "quiet" và "splash"
+  # quiet splash: kiểm tra ĐỘC LẬP từng cờ — thiếu cờ nào thêm cờ đó (Plymouth cần splash,
+  # boot êm cần quiet; có thể thiếu riêng một cờ trên một số cấu hình).
   if grep -q '^GRUB_CMDLINE_LINUX_DEFAULT=' /etc/default/grub; then
-    if ! grep -q '^GRUB_CMDLINE_LINUX_DEFAULT=.*quiet' /etc/default/grub; then
-      sed -i 's/^GRUB_CMDLINE_LINUX_DEFAULT="\(.*\)"/GRUB_CMDLINE_LINUX_DEFAULT="quiet splash \1"/' /etc/default/grub || true
+    cur="$(grep '^GRUB_CMDLINE_LINUX_DEFAULT=' /etc/default/grub | tail -n1 \
+      | sed 's/^GRUB_CMDLINE_LINUX_DEFAULT=//; s/^"//; s/"$//')"
+    new="$cur"
+    case " $new " in *" quiet "*) : ;; *) new="quiet $new" ;; esac
+    case " $new " in *" splash "*) : ;; *) new="$new splash" ;; esac
+    if [ "$new" != "$cur" ]; then
+      sed -i "s|^GRUB_CMDLINE_LINUX_DEFAULT=.*|GRUB_CMDLINE_LINUX_DEFAULT=\"$new\"|" /etc/default/grub || true
+      log "GRUB: đã bổ sung cờ boot còn thiếu vào GRUB_CMDLINE_LINUX_DEFAULT ($cur -> $new)"
     fi
   else
     echo 'GRUB_CMDLINE_LINUX_DEFAULT="quiet splash"' >> /etc/default/grub
@@ -1001,16 +1058,26 @@ want = {
 }
 lines = io.open(path, encoding="utf-8", errors="replace").read().splitlines()
 out = []
+in_default = False      # theo dõi section hiện tại — CHỈ đụng [Default Applications]
+have_default = False
 for ln in lines:
-    if ln.strip().startswith("["):
+    s = ln.strip()
+    if s.startswith("[") and s.endswith("]"):
+        if s == "[Default Applications]":
+            if have_default:
+                in_default = True   # header trùng lặp: bỏ header, vẫn lọc khóa dưới nó
+                continue
+            have_default = True
+            in_default = True
+        else:
+            in_default = False
         out.append(ln)
         continue
-    if ln.strip() == "[Default Applications]":
-        continue
-    if "=" in ln and ln.split("=", 1)[0].strip() in want:
+    # Chỉ lọc khóa của mình trong [Default Applications]; Added Associations giữ nguyên
+    if in_default and "=" in ln and ln.split("=", 1)[0].strip() in want:
         continue
     out.append(ln)
-if not any(l.strip() == "[Default Applications]" for l in out):
+if not have_default:
     out.append("[Default Applications]")
 idx = next(i for i, l in enumerate(out) if l.strip() == "[Default Applications]") + 1
 for k, v in want.items():
@@ -1026,8 +1093,8 @@ fi
 # ==========================================================================
 apt-get clean
 rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/*.deb /var/cache/apt/archives/partial/* \
-       /tmp/bytwx /tmp/fluent-gtk /tmp/win11-icon /tmp/fluent-icon /tmp/graphite \
-       /tmp/fluent-gtk-install.log /tmp/win11-icon-install.log /tmp/fluent-icon-install.log /tmp/graphite-install.log \
+       /tmp/bytwx /tmp/fluent-gtk /tmp/win11-icon /tmp/fluent-icon /tmp/graphite* \
+       /tmp/fluent-gtk-install.log /tmp/win11-icon-install.log /tmp/fluent-icon-install.log \
        /tmp/opt-*.log /tmp/initramfs.log /tmp/update-grub.log \
        /tmp/lang-purge.log /tmp/locale-gen.log
 log "Xong — rootfs BytwX ${OS_VERSION} sẵn sàng để nén lại."

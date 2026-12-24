@@ -261,7 +261,6 @@ if [ -n "${DESKTOP_DIR:-}" ] && [ -d "$DESKTOP_DIR" ]; then
     etc/xdg/bytwx/picom/smooth-compat.conf \
     etc/xdg/bytwx/picom/blur.conf \
     etc/xdg/bytwx/picom/blur-compat.conf \
-    etc/skel/.config/Thunar/uca.xml \
     etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/keyboard.xml \
     etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/pointers.xml \
     usr/local/bin/bytwx-desktop-fallback \
@@ -294,9 +293,10 @@ if [ -n "${DESKTOP_DIR:-}" ] && [ -d "$DESKTOP_DIR" ]; then
     etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-keyboard-shortcuts.xml; do
     [ -s "$ROOTFS/$rel" ] || die "Thiếu tài nguyên giao diện sau khi tích hợp BytwX-Desktop: $rel"
   done
-  # Con trỏ Bibata (gói bibata-cursor-theme) phải có ít nhất 1 file cursor thật
+  # Con trỏ Bibata: ISO Mint 27 có sẵn mint-cursor-themes (chứa Bibata-Modern-Ice +
+  # Bibata-Modern-Classic) — KHÔNG cài gói Ubuntu bibata-cursor-theme (xung đột file).
   [ -n "$($SUDO find "$ROOTFS/usr/share/icons/Bibata-Modern-Ice/cursors" -maxdepth 1 -type f -print -quit 2>/dev/null)" ] \
-  || die "Bộ con trỏ Bibata-Modern-Ice rỗng (thiếu gói bibata-cursor-theme?) — xem config/packages-add.txt."
+  || die "Bộ con trỏ Bibata-Modern-Ice rỗng (thiếu mint-cursor-themes trong ISO gốc?) — xem config/packages-add.txt."
   # User live của Mint là /home/mint (xem mint-live-session/add-installer-launcher):
   # nếu có home này thì panel + nền BytwX BẮT BUỘC phải đã vào ~/.config của nó.
   if [ -d "$ROOTFS/home/mint" ]; then
@@ -369,16 +369,20 @@ rm -rf "$FONT_TMP" && mkdir -p "$FONT_TMP"
 for f in BeVietnamPro-Regular.ttf BeVietnamPro-Italic.ttf BeVietnamPro-Bold.ttf \
          BeVietnamPro-BoldItalic.ttf BeVietnamPro-Medium.ttf BeVietnamPro-SemiBold.ttf; do
   dest="$FONT_TMP/$f"
-  if ! wget -q --timeout=60 --tries=3 -O "$dest" "$FONT_BASE/$f"; then
+  # Retry 3 lần mỗi file: raw.githubusercontent.com thỉnh thoảng ngắt kết nối giữa chừng
+  # (đã gặp trên build thật — file thứ 4/6 tải hỏng làm hỏng cả lần build).
+  ok=0
+  for attempt in 1 2 3; do
     rm -f "$dest"
-    die "Không tải được font Be Vietnam Pro ($f) từ google/fonts — dừng build (font là bộ nhận diện BytwX)."
-  fi
-  # Kiểm tra thật sự là TrueType: magic '00010000' ở offset 0 và dung lượng hợp lý (>20 KB)
-  if [ "$(head -c 4 "$dest" | od -An -tx1 | tr -d ' \n')" != "00010000" ] \
-     || [ "$(stat -c %s "$dest")" -lt 20000 ]; then
-    rm -f "$dest"
-    die "File font $f không phải TTF hợp lệ — dừng build."
-  fi
+    if wget -q --timeout=90 --tries=3 -O "$dest" "$FONT_BASE/$f" \
+       && [ "$(head -c 4 "$dest" | od -An -tx1 | tr -d ' \n')" = "00010000" ] \
+       && [ "$(stat -c %s "$dest")" -ge 20000 ]; then
+      ok=1; break
+    fi
+    log "  tải $f thất bại (lần $attempt/3) — thử lại sau 5 giây..."
+    sleep 5
+  done
+  [ "$ok" = "1" ] || die "Không tải được font Be Vietnam Pro ($f) từ google/fonts sau 3 lần thử — dừng build (font là bộ nhận diện BytwX)."
   $SUDO mkdir -p "$FONT_DIR"
   $SUDO cp -f "$dest" "$FONT_DIR/$f"
   log "  font: $f ($(stat -c %s "$dest") bytes, sha256 $(sha256sum "$dest" | cut -d' ' -f1))"
@@ -447,6 +451,19 @@ if compgen -G "$CUSTOM_DEBS/*.deb" > /dev/null; then
   ( cd "$CUSTOM_DEBS" && sha256sum *.deb ) > "$OUT/CUSTOM-DEBS-SHA256SUMS"
 fi
 
+# ---------- 8b. Đồng bộ initrd đã rebuild ra casper/ (Plymouth BytwX trên Live USB) ----------
+# customize.sh chạy update-initramfs -u -k all => initrd mới nằm trong rootfs/boot/.
+# Casper boot từ casper/initrd (bản gốc của Mint) — không chép đè thì Live USB vẫn dùng
+# Plymouth cũ, dù bản cài lên máy có đúng Plymouth BytwX.
+NEW_INITRD="$($SUDO find "$ROOTFS/boot" -maxdepth 1 -name 'initrd.img-*' -type f 2>/dev/null \
+  | xargs -r ls -t 2>/dev/null | head -n1)"
+if [ -n "$NEW_INITRD" ] && [ -f "$ISO_DIR/casper/initrd" ]; then
+  $SUDO cp -f "$NEW_INITRD" "$ISO_DIR/casper/initrd"
+  log "Đã đồng bộ casper/initrd từ $(basename "$NEW_INITRD") — Live USB dùng đúng Plymouth BytwX"
+else
+  log "CẢNH BÁO: không đồng bộ được casper/initrd (initrd.img-* trong rootfs: ${NEW_INITRD:-không có})"
+fi
+
 # ---------- 9. Cập nhật casper/filesystem.size + filesystem.manifest ----------
 log "Cập nhật casper/filesystem.size ..."
 $SUDO du -sx --block-size=1 "$ROOTFS" | cut -f1 | $SUDO tee "$ISO_DIR/casper/filesystem.size" >/dev/null
@@ -496,8 +513,10 @@ log "Chroot đã unmount sạch — sẵn sàng nén squashfs"
 # SQUASHFS_COMP_LEVEL: 8 = build nhanh (dev, mặc định); 15 = nén mạnh cho bản release.
 LEVEL="${SQUASHFS_COMP_LEVEL:-8}"
 log "mksquashfs (zstd, level $LEVEL) — mất khoảng 10-25 phút ..."
+# KHÔNG dùng -all-root: giữ nguyên UID/GID thật của /home/mint và các user hệ thống
+# (lightdm, clamav, lp, polkitd...) như ISO gốc — mọi thứ nén lại là root sẽ làm hỏng quyền.
 $SUDO mksquashfs "$ROOTFS" "$ISO_DIR/casper/filesystem.squashfs" \
-  -noappend -comp zstd -Xcompression-level "$LEVEL" -b 1M -all-root -no-recovery \
+  -noappend -comp zstd -Xcompression-level "$LEVEL" -b 1M -no-recovery \
   -processors "$(nproc)" > "$WORK/mksquashfs.log" 2>&1 \
   || { tail -20 "$WORK/mksquashfs.log"; die "mksquashfs thất bại — xem work/mksquashfs.log"; }
 

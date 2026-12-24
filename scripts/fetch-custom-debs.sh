@@ -35,20 +35,28 @@ rm -rf "$DEST"
 mkdir -p "$DEST"
 
 FETCHED=0
+# Gọi api.github.com kèm token nếu có (tăng rate-limit; KHÔNG in token vào log).
+# Đặt GITHUB_TOKEN trong workflow (secrets.GITHUB_TOKEN) hoặc môi trường nếu cần.
+HTTP_ARGS=()
+if [ -n "${GITHUB_TOKEN:-}" ]; then
+  HTTP_ARGS=(--header="Authorization: Bearer ${GITHUB_TOKEN}")
+  log "Dùng GITHUB_TOKEN cho API GitHub (tăng giới hạn rate-limit)."
+fi
 for repo in $REPOS; do
   API="https://api.github.com/repos/${repo}/releases/latest"
-  JSON="$(wget -q --timeout=30 --tries=3 -O - "$API" 2>/dev/null)" \
-    || die "$repo: không gọi được GitHub API ($API)."
-
-  if echo "$JSON" | jq -e '.message == "Not Found"' >/dev/null 2>&1; then
+  # wget thoát khác 0 khi HTTP 404 NHƯNG vẫn trả body JSON — bắt cả hai trường hợp:
+  # 404 (chưa có Release) xử lý theo ALLOW_MISSING_DEBS; lỗi khác mới là lỗi mạng/API.
+  JSON="$(wget -q --timeout=30 --tries=3 "${HTTP_ARGS[@]}" -O - "$API" 2>/dev/null || true)"
+  MSG="$(printf '%s' "$JSON" | jq -r '.message // empty' 2>/dev/null || true)"
+  if [ "$MSG" = "Not Found" ]; then
     if [ "$ALLOW_MISSING" = "1" ]; then
-      log "$repo: chưa có release nào — bỏ qua (ALLOW_MISSING_DEBS=1)"
+      log "$repo: chưa có Release nào (HTTP 404) — bỏ qua (ALLOW_MISSING_DEBS=1)"
       continue
     fi
-    die "$repo: chưa có Release nào. Hãy đẩy tag v* lên BytwX-Packages để CI tạo Release, hoặc đặt ALLOW_MISSING_DEBS=1 nếu chỉ build thử nền."
+    die "$repo: chưa có Release nào (HTTP 404). Hãy đẩy tag v* lên BytwX-Packages để CI tạo Release, hoặc đặt ALLOW_MISSING_DEBS=1 nếu chỉ build thử nền."
   fi
   echo "$JSON" | jq -e '.assets' >/dev/null 2>&1 \
-    || die "$repo: phản hồi API không hợp lệ (thiếu trường assets)."
+    || die "$repo: không gọi được GitHub API hoặc phản hồi không hợp lệ ($API) — kiểm tra mạng/rate-limit (đặt GITHUB_TOKEN để tăng hạn mức)."
 
   RELEASE_TAG="$(echo "$JSON" | jq -r '.tag_name // "?"')"
   SUMS_URL="$(echo "$JSON" | jq -r '.assets[]? | select(.name == "SHA256SUMS") | .browser_download_url' | head -n 1)"
@@ -77,18 +85,27 @@ for repo in $REPOS; do
     SIG_FILE="$DEST/SHA256SUMS.$SAFE_REPO.sig"
     wget -q --timeout=60 --tries=3 -O "$SIG_FILE" "$SIG_URL" \
       || die "$repo ($RELEASE_TAG): không tải được SHA256SUMS.sig."
-    if [ -n "$PUBKEY" ] && [ -f "$PUBKEY" ] && command -v minisign >/dev/null 2>&1; then
-      minisign -Vm "$SUMS_FILE" -p "$PUBKEY" -s "$SIG_FILE" >/dev/null 2>&1 \
-        || die "$repo ($RELEASE_TAG): chữ ký minisign KHÔNG hợp lệ cho SHA256SUMS."
-      log "$repo ($RELEASE_TAG): chữ ký minisign hợp lệ."
-    elif [ -n "$PUBKEY" ] && [ -f "$PUBKEY" ] && command -v gpg >/dev/null 2>&1; then
-      GNUPG_TMP="$(mktemp -d)"
-      gpg --batch --homedir "$GNUPG_TMP" --import "$PUBKEY" >/dev/null 2>&1 \
-        || die "$repo ($RELEASE_TAG): không nhập được public key GPG ($PUBKEY)."
-      gpg --batch --homedir "$GNUPG_TMP" --verify "$SIG_FILE" "$SUMS_FILE" >/dev/null 2>&1 \
-        || { rm -rf "$GNUPG_TMP"; die "$repo ($RELEASE_TAG): chữ ký GPG KHÔNG hợp lệ cho SHA256SUMS."; }
-      rm -rf "$GNUPG_TMP"
-      log "$repo ($RELEASE_TAG): chữ ký GPG hợp lệ."
+    if [ -n "$PUBKEY" ] && [ -f "$PUBKEY" ]; then
+      # Nhận diện LOẠI khóa theo nội dung (không chạy mù minisign rồi die):
+      #   minisign: dòng đầu là "untrusted comment: ..."
+      #   gpg     : binary (bắt đầu byte 0x99) hoặc ASCII-armored "-----BEGIN PGP PUBLIC KEY BLOCK-----"
+      if head -n1 "$PUBKEY" 2>/dev/null | grep -q "untrusted comment"; then
+        command -v minisign >/dev/null 2>&1 \
+          || die "$repo ($RELEASE_TAG): public key là khóa MINISIGN nhưng máy không có minisign (apt-get install minisign)."
+        minisign -Vm "$SUMS_FILE" -p "$PUBKEY" -s "$SIG_FILE" >/dev/null 2>&1 \
+          || die "$repo ($RELEASE_TAG): chữ ký minisign KHÔNG hợp lệ cho SHA256SUMS."
+        log "$repo ($RELEASE_TAG): chữ ký minisign hợp lệ."
+      else
+        command -v gpg >/dev/null 2>&1 \
+          || die "$repo ($RELEASE_TAG): public key là khóa GPG nhưng máy không có gpg (apt-get install gnupg)."
+        GNUPG_TMP="$(mktemp -d)"
+        gpg --batch --homedir "$GNUPG_TMP" --import "$PUBKEY" >/dev/null 2>&1 \
+          || die "$repo ($RELEASE_TAG): không nhập được public key GPG ($PUBKEY)."
+        gpg --batch --homedir "$GNUPG_TMP" --verify "$SIG_FILE" "$SUMS_FILE" >/dev/null 2>&1 \
+          || { rm -rf "$GNUPG_TMP"; die "$repo ($RELEASE_TAG): chữ ký GPG KHÔNG hợp lệ cho SHA256SUMS."; }
+        rm -rf "$GNUPG_TMP"
+        log "$repo ($RELEASE_TAG): chữ ký GPG hợp lệ."
+      fi
     else
       die "$repo ($RELEASE_TAG): Release có SHA256SUMS.sig nhưng chưa cấu hình xác minh — đặt SHA256SUMS_PUBKEY=<đường dẫn public key> và cài minisign hoặc gpg, hoặc bỏ asset .sig khỏi Release."
     fi
@@ -121,5 +138,11 @@ for repo in $REPOS; do
   log "$repo ($RELEASE_TAG): đã xác minh $REPO_DEBS gói."
 done
 
-[ "$FETCHED" -gt 0 ] || die "Không tải được gói .deb nào — dừng build để không phát hành ISO thiếu ứng dụng BytwX."
+if [ "$FETCHED" -eq 0 ]; then
+  if [ "$ALLOW_MISSING" = "1" ]; then
+    log "CẢNH BÁO: không tải được gói .deb nào (ALLOW_MISSING_DEBS=1) — build thử nền, KHÔNG dùng để phát hành."
+  else
+    die "Không tải được gói .deb nào — dừng build để không phát hành ISO thiếu ứng dụng BytwX."
+  fi
+fi
 log "Tổng cộng: $FETCHED gói .deb đã tải + xác minh SHA256 -> $DEST"

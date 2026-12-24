@@ -154,12 +154,16 @@ for p in zram-tools fonts-noto-color-emoji fonts-jetbrains-mono \
   xfce4-clipman-plugin rofi tesseract-ocr tesseract-ocr-vie xclip qrencode xdotool wmctrl \
   redshift libnotify-bin linux-firmware inxi lshw dmidecode usbutils gparted \
   cups printer-driver-all system-config-printer \
-  file-roller p7zip-full unrar gamemode mangohud simple-scan \
+  file-roller unrar gamemode mangohud simple-scan \
   xfce4-taskmanager orca espeak-ng fwupd \
   thunar-archive-plugin tumbler-plugins-extra heif-gdk-pixbuf webp-pixbuf-loader \
   exfatprogs ntfs-3g gnome-disk-utility celluloid; do
   dpkg -s "$p" >/dev/null 2>&1 || CORE_MISSING="$CORE_MISSING $p"
 done
+# 7z: p7zip-full là gói ảo chuyển tiếp trên Ubuntu 26.04 — hậu kiểm theo BINARY thật
+if ! command -v 7z >/dev/null 2>&1 && ! command -v 7zz >/dev/null 2>&1; then
+  CORE_MISSING="$CORE_MISSING 7zip"
+fi
 if [ -n "$CORE_MISSING" ]; then
   die "thiếu gói lõi của BytwX 0.2:$CORE_MISSING — dừng build."
 fi

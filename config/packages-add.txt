@@ -80,8 +80,10 @@ system-config-printer
 simple-scan
 
 # --- Nén / giải nén (Thunar, file-roller) ---
+# CHÚ Ý: p7zip-full ở Ubuntu 26.04 là gói ảo chuyển tiếp (apt cài no-op, dpkg -s thất bại —
+# đã gặp trên build thật). Gói thật là '7zip' (7z/7zz).
 file-roller
-p7zip-full
+7zip
 unrar
 
 # --- Chơi game (bytwx-center › Chơi trò chơi) ---

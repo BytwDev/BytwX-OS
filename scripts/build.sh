@@ -330,10 +330,11 @@ else
   log "Đã nạp $(ls -1 "$CUSTOM_DEBS"/*.deb | wc -l) gói .deb custom (đã xác minh SHA256) vào rootfs"
 fi
 
-# ---------- 6d. Theme Fluent + icon Fluent (tải trên CI, KHÔNG commit vào repo) ----------
-# Hai repo nhỏ (~vài MB) của vinceliuice; customize.sh build trong chroot:
-#   /tmp/fluent-gtk  -> Fluent-Dark + Fluent-Light  (symlink BytwX-Fluent-Dark / BytwX-Fluent-Light)
-#   /tmp/fluent-icon -> Fluent, Fluent-dark + thư mục ẩn .Fluent-base / .Fluent-dark-base
+# ---------- 6d. Theme Fluent + icon Win11/Fluent (tải trên CI, KHÔNG commit vào repo) ----------
+# Ba repo nhỏ (~vài chục MB) tải trên CI; customize.sh cài trong chroot:
+#   /tmp/fluent-gtk   -> Fluent-Dark + Fluent-Light  (symlink BytwX-Fluent-Dark / BytwX-Fluent-Light)
+#   /tmp/win11-icon   -> Win11 (sáng) + Win11-dark   (bộ icon màu mặc định của BytwX)
+#   /tmp/fluent-icon  -> Fluent (sáng) + Fluent-dark (bộ dự phòng)
 # KHÔNG fallback im lặng: thiếu mã nguồn theme => DỪNG BUILD (ISO BytwX phải có đúng giao diện Fluent).
 clone_theme_src() {
   local url="$1" dest="$2" name="$3"
@@ -348,9 +349,11 @@ clone_theme_src() {
     die "Không tải được $name ($url) — dừng build để ISO không bị mất giao diện Fluent."
   fi
 }
-clone_theme_src https://github.com/vinceliuice/Fluent-gtk-theme.git  "$WORK/fluent-gtk-src"  fluent-gtk
-clone_theme_src https://github.com/vinceliuice/Fluent-icon-theme.git "$WORK/fluent-icon-src" fluent-icon
+clone_theme_src https://github.com/vinceliuice/Fluent-gtk-theme.git   "$WORK/fluent-gtk-src"   fluent-gtk
+clone_theme_src https://github.com/yeyushengfan258/Win11-icon-theme.git "$WORK/win11-icon-src" win11-icon
+clone_theme_src https://github.com/vinceliuice/Fluent-icon-theme.git  "$WORK/fluent-icon-src"  fluent-icon
 [ -f "$ROOTFS/tmp/fluent-gtk/install.sh" ]  || die "Thiếu /tmp/fluent-gtk/install.sh sau khi nạp mã nguồn."
+[ -f "$ROOTFS/tmp/win11-icon/install.sh" ] || die "Thiếu /tmp/win11-icon/install.sh sau khi nạp mã nguồn."
 [ -f "$ROOTFS/tmp/fluent-icon/install.sh" ] || die "Thiếu /tmp/fluent-icon/install.sh sau khi nạp mã nguồn."
 
 # ---------- 7. Chuẩn bị chroot ----------

@@ -5,16 +5,17 @@
 #      lsb-release, issue, issue.net, motd, .desktop
 #   2) Gói APT: bắt buộc (packages-add), gỡ (packages-remove), tùy chọn từng gói (packages-optional)
 #   3) Gói .deb tự build (BytwX-Packages) + apt-mark hold
-#   4) Giao diện Fluent tối kiểu Windows 11: theme Fluent-Dark/Light (+ symlink BytwX-Fluent-*),
-#      icon Fluent-dark (giữ Fluent làm bản sáng), con trỏ Bibata-Modern-Ice (bibata-cursor-theme, GPL-3.0),
-#      font Inter/JetBrains Mono, gtk-4.0 symlink cho libadwaita, Qt theo GTK (gtk3)
+#   4) Giao diện mặc định LIGHT MODE kiểu Windows 11: theme BytwX-Fluent-Light (+ bản Tối để đổi),
+#      icon MÀU Win11 (sáng) / Win11-dark (tối) làm mặc định, Fluent làm dự phòng,
+#      con trỏ Bibata-Modern-Ice (bibata-cursor-theme, GPL-3.0),
+#      font Be Vietnam Pro/JetBrains Mono, gtk-4.0 symlink cho libadwaita, Qt theo GTK (gtk3)
 #   5) zram (zstd) + sysctl bộ nhớ (dirty_ratio=10, inotify, BBR+fq) + sysctl bảo mật
 #   6) Tối ưu SSD/log: fstrim.timer, journald 150 MB, EarlyOOM, power-profiles-daemon,
 #      tắt dịch vụ thừa, bật UFW + AppArmor, GRUB menu 3 giây
 #   7) Tiếng Việt + giờ Hà Nội: múi giờ Asia/Ho_Chi_Minh (kể cả TZ trong /etc/environment),
 #      fcitx5-unikey (profile + phím Ctrl+Space + env + autostart), Starship prompt
 #   7b) Cắt bớt ngôn ngữ: chỉ giữ Anh, Việt + 6 ngôn ngữ (Pháp, Đức, Tây Ban Nha, Nhật, Hàn, Trung giản thể)
-#   8) Plymouth theme BytwX (logo BytwX trên nền đen) + icon cache + dọn dẹp
+#   8) Plymouth theme BytwX (logo trên nền SÁNG) + icon cache + dọn dẹp
 
 set -euo pipefail
 
@@ -192,10 +193,13 @@ fi
 # ==========================================================================
 # 4) Giao diện Fluent (Windows 11-style): theme, icon, con trỏ, font, gtk-4.0
 # ==========================================================================
-THEME="BytwX-Fluent-Dark"
-THEME_LIGHT="BytwX-Fluent-Light"
-ICON_THEME="Fluent-dark"
-ICON_THEME_LIGHT="Fluent"
+# Mặc định LIGHT MODE (nền trắng) — người dùng vẫn đổi Sáng ↔ Tối bằng bytwx-layout.
+THEME="BytwX-Fluent-Light"
+THEME_DARK="BytwX-Fluent-Dark"
+ICON_THEME="Win11"          # bộ icon màu bản sáng (Win11-icon-theme, GPL-3.0)
+ICON_THEME_DARK="Win11-dark" # bản tối để bytwx-layout dark dùng
+ICON_FALLBACK="Fluent"       # dự phòng khi thiếu Win11 (Fluent-icon-theme, GPL-3.0)
+ICON_FALLBACK_DARK="Fluent-dark"
 CURSOR_THEME="Bibata-Modern-Ice"   # gói bibata-cursor-theme (GPL-3.0) — không dùng Concept 3 (giấy phép cấm phân phối lại)
 FONT="Be Vietnam Pro 10"
 FONT_BOLD="Be Vietnam Pro Bold 10"
@@ -215,14 +219,15 @@ fi
 rm -f /usr/bin/gnome-theme-switcher /usr/share/applications/org.gnome.GTK4ThemeSwitcher.desktop || true
 [ -d /usr/share/themes/Fluent-Dark ] && [ -f /usr/share/themes/Fluent-Dark/gtk-3.0/gtk.css ] \
   || { tail -n 25 /tmp/fluent-gtk-install.log || true; die "Không thấy /usr/share/themes/Fluent-Dark sau khi build."; }
-# Tên BytwX trỏ tới theme Fluent (xfce-settings/slick-greeter dùng BytwX-Fluent-Dark)
+# Tên BytwX trỏ tới theme Fluent (xfce-settings/slick-greeter dùng BytwX-Fluent-*)
 ln -sfn Fluent-Dark /usr/share/themes/BytwX-Fluent-Dark
 if [ -d /usr/share/themes/Fluent-Light ]; then
   ln -sfn Fluent-Light /usr/share/themes/BytwX-Fluent-Light
 else
-  warn "Không thấy Fluent-Light — nút 'Sáng' trong bytwx-layout sẽ báo lỗi (vẫn dùng tối mặc định)."
+  warn "Không thấy Fluent-Light — quay về mặc định TỐI (BytwX-Fluent-Dark)."
+  THEME="${THEME_DARK}"   # bản sáng là mặc định: thiếu theme sáng phải đổi fallback rõ ràng
 fi
-log "  Fluent-Dark (/usr/share/themes/Fluent-Dark ← BytwX-Fluent-Dark) đã sẵn sàng"
+log "  Theme mặc định: ${THEME} (đổi Sáng/Tối bằng bytwx-layout light|dark)"
 
 # --- 4b) Icon Fluent: Fluent (sáng), Fluent-dark (tối), bỏ Fluent-light để ISO gọn ---
 [ -f /tmp/fluent-icon/install.sh ] || die "Thiếu /tmp/fluent-icon/install.sh — build.sh chưa nạp mã nguồn Fluent-icon-theme."
@@ -234,10 +239,29 @@ fi
 rm -rf /usr/share/icons/Fluent-light /usr/share/icons/.Fluent-light-base
 [ -d /usr/share/icons/Fluent-dark ] && [ -d /usr/share/icons/Fluent ] \
   || { tail -n 25 /tmp/fluent-icon-install.log || true; die "Không thấy /usr/share/icons/Fluent-dark (hoặc Fluent) sau khi cài."; }
-log "  Icon: Fluent-dark (tối, mặc định) + Fluent (sáng) — đã bỏ Fluent-light"
+log "  Icon dự phòng: Fluent (sáng) + Fluent-dark (tối) — đã bỏ Fluent-light"
 
-# Logo/thương hiệu BytwX trong hicolor phải thắng icon trùng tên của Fluent (distributor-logo, start-here...)
-for itheme in Fluent-dark Fluent; do
+# --- 4b-2) Icon Win11: bản sáng "Win11" + bản tối "Win11-dark" — bộ icon màu MẶC ĐỊNH của BytwX.
+# Nguồn: yeyushengfan258/Win11-icon-theme (GPL-3.0); '-t default' = bộ màu chuẩn của Win11
+# (install.sh tạo thư mục Win11 và Win11-dark — đã kiểm chứng tên trong mã nguồn install.sh).
+[ -f /tmp/win11-icon/install.sh ] || die "Thiếu /tmp/win11-icon/install.sh — build.sh chưa nạp mã nguồn Win11-icon-theme."
+log "Đang cài icon Win11 (sáng + tối)..."
+if ! bash /tmp/win11-icon/install.sh -d /usr/share/icons -t default > /tmp/win11-icon-install.log 2>&1; then
+  tail -n 25 /tmp/win11-icon-install.log || true
+  die "install.sh của Win11-icon-theme lỗi (xem log phía trên)."
+fi
+[ -d /usr/share/icons/Win11 ] && [ -d /usr/share/icons/Win11-dark ] \
+  || { tail -n 25 /tmp/win11-icon-install.log || true; die "Không thấy /usr/share/icons/Win11 (hoặc Win11-dark) sau khi cài."; }
+log "  Icon mặc định: Win11 (sáng) + Win11-dark (tối) — kèm Fluent làm dự phòng"
+# An toàn: nếu vì lý do nào đó bộ Win11 không dùng được, quay về Fluent và cảnh báo rõ
+if [ ! -f /usr/share/icons/Win11/index.theme ] || [ ! -f /usr/share/icons/Win11-dark/index.theme ]; then
+  warn "Bộ icon Win11 thiếu index.theme — dùng Fluent làm mặc định."
+  ICON_THEME="${ICON_FALLBACK}"; ICON_THEME_DARK="${ICON_FALLBACK_DARK}"
+fi
+
+# Logo/thương hiệu BytwX trong hicolor phải thắng icon trùng tên của Win11/Fluent
+# (distributor-logo, start-here...) — 1 logo duy nhất: bản ĐEN cho Light, TRẮNG cho Dark
+for itheme in Win11-dark Win11 Fluent-dark Fluent; do
   for sz in 32x32 48x48 64x64 128x128 256x256 512x512; do
     src="/usr/share/icons/hicolor/$sz/apps"
     [ -d "$src" ] || continue
@@ -346,6 +370,7 @@ for cfg in /etc/skel/.config /home/*/.config; do
       -e "s/BytwX-Fluent-Dark/${THEME}/g" \
       -e "s/BytwX-Fluent-Light/${THEME}/g" \
       -e "s/Graphite-Dark/${THEME}/g" \
+      -e "s/Win11/${ICON_THEME}/g" \
       -e "s/Fluent-dark/${ICON_THEME}/g" \
       -e "s/Papirus-Dark/${ICON_THEME}/g" \
       -e "s/BytwX-Cursor-Dark/${CURSOR_THEME}/g" \
@@ -391,6 +416,7 @@ if [ -f /etc/lightdm/slick-greeter.conf ]; then
   sed -i \
     -e "s/^theme-name=.*/theme-name=${THEME}/" \
     -e "s/^icon-theme-name=.*/icon-theme-name=${ICON_THEME}/" \
+    -e "s/^background-color=.*/background-color=#f3f3f3/" \
     -e "s/^cursor-theme-name=.*/cursor-theme-name=${CURSOR_THEME}/" \
     -e "s/^font-name=.*/font-name=${FONT}/" \
     /etc/lightdm/slick-greeter.conf || true
@@ -861,21 +887,21 @@ for h in /home/*; do
 done
 
 # ==========================================================================
-# 8) Plymouth theme BytwX (logo BytwX trên nền đen phẳng) — có fallback an toàn
+# 8) Plymouth theme BytwX (logo BytwX trên nền SÁNG phẳng) — có fallback an toàn
 # ==========================================================================
 if [ -d /usr/share/plymouth/themes ] && [ -s /usr/share/backgrounds/bytwx/bytwx-logo-256.png ]; then
   PTHEME=/usr/share/plymouth/themes/bytwx
   mkdir -p "$PTHEME"
-  # Logo TRẮNG trên nền tối (cùng bộ logo với giao diện Fluent Dark)
-  if [ -s /usr/share/backgrounds/bytwx/bytwx-logo-white-256.png ]; then
-    cp /usr/share/backgrounds/bytwx/bytwx-logo-white-256.png "$PTHEME/bytwx-logo.png"
-  else
+  # Logo ĐEN trên nền sáng (khớp mặc định LIGHT MODE của hệ thống; bản trắng dành cho Dark)
+  if [ -s /usr/share/backgrounds/bytwx/bytwx-logo-256.png ]; then
     cp /usr/share/backgrounds/bytwx/bytwx-logo-256.png "$PTHEME/bytwx-logo.png"
+  else
+    cp /usr/share/backgrounds/bytwx/bytwx-logo-white-256.png "$PTHEME/bytwx-logo.png"
   fi
   cat > "$PTHEME/bytwx.plymouth" <<'EOF'
 [Plymouth Theme]
 Name=BytwX
-Description=BytwX boot splash — logo BytwX trên nền đen phẳng
+Description=BytwX boot splash — logo BytwX trên nền sáng phẳng
 ModuleName=script
 
 [script]
@@ -883,8 +909,8 @@ ImageDir=/usr/share/plymouth/themes/bytwx
 ScriptFile=/usr/share/plymouth/themes/bytwx/bytwx.script
 EOF
   cat > "$PTHEME/bytwx.script" <<'EOF'
-Window.SetBackgroundTopColor (0.086, 0.090, 0.106);
-Window.SetBackgroundBottomColor (0.063, 0.067, 0.078);
+Window.SetBackgroundTopColor (0.953, 0.953, 0.953);
+Window.SetBackgroundBottomColor (0.894, 0.894, 0.898);
 
 logo.image = Image ("bytwx-logo.png");
 logo.sprite = Sprite (logo.image);
@@ -895,7 +921,7 @@ message_sprite = Sprite ();
 message_sprite.SetPosition (Window.GetWidth () / 2, Window.GetHeight () * 0.70, 1);
 
 fun message_callback (text) {
-    my_image = Image.Text (text, 0.82, 0.82, 0.84, 1, "Sans 12");
+    my_image = Image.Text (text, 0.12, 0.12, 0.14, 1, "Sans 12");
     message_sprite.SetImage (my_image);
     message_sprite.SetX (Window.GetWidth () / 2 - my_image.GetWidth () / 2);
 }
@@ -947,7 +973,8 @@ fi
 # ==========================================================================
 # 9) Icon cache + desktop database
 # ==========================================================================
-for icon_dir in /usr/share/icons/hicolor /usr/share/icons/Fluent-dark /usr/share/icons/Fluent \
+for icon_dir in /usr/share/icons/hicolor /usr/share/icons/Win11 /usr/share/icons/Win11-dark \
+                /usr/share/icons/Fluent-dark /usr/share/icons/Fluent \
                 /usr/share/icons/Bibata-Modern-Ice /usr/share/icons/Bibata-Modern-Classic; do
   if [ -d "$icon_dir" ] && command -v gtk-update-icon-cache >/dev/null 2>&1; then
     gtk-update-icon-cache -f -t "$icon_dir" >/dev/null 2>&1 \
@@ -999,8 +1026,8 @@ fi
 # ==========================================================================
 apt-get clean
 rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/*.deb /var/cache/apt/archives/partial/* \
-       /tmp/bytwx /tmp/fluent-gtk /tmp/fluent-icon /tmp/graphite \
-       /tmp/fluent-gtk-install.log /tmp/fluent-icon-install.log /tmp/graphite-install.log \
+       /tmp/bytwx /tmp/fluent-gtk /tmp/win11-icon /tmp/fluent-icon /tmp/graphite \
+       /tmp/fluent-gtk-install.log /tmp/win11-icon-install.log /tmp/fluent-icon-install.log /tmp/graphite-install.log \
        /tmp/opt-*.log /tmp/initramfs.log /tmp/update-grub.log \
        /tmp/lang-purge.log /tmp/locale-gen.log
 log "Xong — rootfs BytwX ${OS_VERSION} sẵn sàng để nén lại."

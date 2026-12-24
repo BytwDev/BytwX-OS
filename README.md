@@ -25,6 +25,20 @@ DESKTOP_DIR=../BytwX-Desktop bash scripts/build.sh
 
 Cần ISO gốc Mint 27 XFCE (URL + SHA256 trong `config/os.env`) và dung lượng trống ≥ 25 GB. ISO > 2 GB được `split -b 1900M` kèm `SHA256SUMS` và `GHEP-ISO.txt`.
 
+## Giao diện & bản quyền nguồn (tải trên CI, không commit vào repo)
+
+| Thành phần | Nguồn | Giấy phép |
+|---|---|---|
+| Theme GTK Fluent (`BytwX-Fluent-Light` mặc định / `BytwX-Fluent-Dark`) | `vinceliuice/Fluent-gtk-theme` | GPL-3.0 |
+| Icon màu mặc định `Win11` / `Win11-dark` (bản sáng/tối) | `yeyushengfan258/Win11-icon-theme` | GPL-3.0 |
+| Icon dự phòng `Fluent` / `Fluent-dark` | `vinceliuice/Fluent-icon-theme` | GPL-3.0 |
+| Con trỏ `Bibata-Modern-Ice` | gói APT `bibata-cursor-theme` | GPL-3.0 |
+| Font `Be Vietnam Pro` / `JetBrains Mono` | Google Fonts (OFL) | OFL-1.1 |
+
+Logo thương hiệu BytwX là **1 logo duy nhất (6 thanh lục giác)** với 2 bản: đen cho Light Mode,
+trắng cho Dark Mode (`BytwX-Desktop/branding/logo/`). Icon app của BytwX trỏ tới icon chuẩn
+có sẵn trong bộ Win11/Fluent (đã kiểm chứng tên), không tự vẽ SVG.
+
 ## Quy tắc
 
 - Đọc cấu hình từ `config/os.env`; không bịa URL/checksum.

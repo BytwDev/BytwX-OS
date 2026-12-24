@@ -66,3 +66,28 @@ xdotool
 wmctrl
 redshift
 libnotify-bin
+
+# --- Con trỏ chuột Bibata (GPL-3.0) — thay bộ Concept 3 (giấy phép cấm phân phối lại) ---
+bibata-cursor-theme
+
+# --- Máy in & máy quét (bytwx-center › Máy in và máy quét) ---
+cups
+printer-driver-all
+system-config-printer
+simple-scan
+
+# --- Nén / giải nén (Thunar, file-roller) ---
+file-roller
+p7zip-full
+unrar
+
+# --- Chơi game (bytwx-center › Chơi trò chơi) ---
+gamemode
+mangohud
+
+# --- Trợ năng (bytwx-center › Trợ năng / Giọng nói) ---
+orca
+espeak-ng
+
+# --- Trình quản lý tác vụ (Mission Center fallback) ---
+xfce4-taskmanager

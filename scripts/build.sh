@@ -207,8 +207,6 @@ if [ -n "${DESKTOP_DIR:-}" ] && [ -d "$DESKTOP_DIR" ]; then
   copy_if_nonempty "$DESKTOP_DIR/lightdm"       "$ROOTFS/etc/lightdm"
   copy_if_nonempty "$DESKTOP_DIR/themes"        "$ROOTFS/usr/share/themes"
   copy_if_nonempty "$DESKTOP_DIR/icons"         "$ROOTFS/usr/share/icons"
-  # Bộ con trỏ XCursor chuyển từ bộ con trỏ Windows của Bytw (BytwX-Cursor-Dark / -Light)
-  copy_if_nonempty "$DESKTOP_DIR/cursors"       "$ROOTFS/usr/share/icons"
   # Bố cục taskbar (win11 / win11-docklike / traditional) cho bytwx-layout + customize.sh
   copy_if_nonempty "$DESKTOP_DIR/layouts"       "$ROOTFS/usr/share/bytwx/layouts"
   # Cấu hình picom: 3 preset hiệu ứng (smooth/blur + bản compat cho picom cũ)
@@ -255,8 +253,7 @@ if [ -n "${DESKTOP_DIR:-}" ] && [ -d "$DESKTOP_DIR" ]; then
     usr/share/icons/hicolor/48x48/apps/bytwx-logo.png \
     usr/share/icons/hicolor/512x512/apps/bytwx-logo.png \
     usr/share/icons/hicolor/48x48/apps/distributor-logo.png \
-    usr/share/icons/BytwX-Cursor-Dark/cursor.theme \
-    usr/share/icons/BytwX-Cursor-Light/cursor.theme \
+    usr/share/icons/Bibata-Modern-Ice/index.theme \
     usr/share/bytwx/layouts/win11.xml \
     usr/share/bytwx/layouts/win11-docklike.xml \
     usr/share/bytwx/layouts/traditional.xml \
@@ -297,11 +294,9 @@ if [ -n "${DESKTOP_DIR:-}" ] && [ -d "$DESKTOP_DIR" ]; then
     etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-keyboard-shortcuts.xml; do
     [ -s "$ROOTFS/$rel" ] || die "Thiếu tài nguyên giao diện sau khi tích hợp BytwX-Desktop: $rel"
   done
-  # Con trỏ XCursor BytwX phải có ít nhất 1 file cursor thật (tránh theme rỗng chỉ có cursor.theme)
-  for c in BytwX-Cursor-Dark BytwX-Cursor-Light; do
-    [ -n "$($SUDO find "$ROOTFS/usr/share/icons/$c/cursors" -maxdepth 1 -type f -print -quit 2>/dev/null)" ] \
-      || die "Theme con trỏ $c rỗng (thiếu thư mục cursors/) — kiểm tra BytwX-Desktop/cursors."
-  done
+  # Con trỏ Bibata (gói bibata-cursor-theme) phải có ít nhất 1 file cursor thật
+  [ -n "$($SUDO find "$ROOTFS/usr/share/icons/Bibata-Modern-Ice/cursors" -maxdepth 1 -type f -print -quit 2>/dev/null)" ] \
+  || die "Bộ con trỏ Bibata-Modern-Ice rỗng (thiếu gói bibata-cursor-theme?) — xem config/packages-add.txt."
   # User live của Mint là /home/mint (xem mint-live-session/add-installer-launcher):
   # nếu có home này thì panel + nền BytwX BẮT BUỘC phải đã vào ~/.config của nó.
   if [ -d "$ROOTFS/home/mint" ]; then

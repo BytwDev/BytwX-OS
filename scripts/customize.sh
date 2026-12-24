@@ -6,7 +6,7 @@
 #   2) Gói APT: bắt buộc (packages-add), gỡ (packages-remove), tùy chọn từng gói (packages-optional)
 #   3) Gói .deb tự build (BytwX-Packages) + apt-mark hold
 #   4) Giao diện Fluent tối kiểu Windows 11: theme Fluent-Dark/Light (+ symlink BytwX-Fluent-*),
-#      icon Fluent-dark (giữ Fluent làm bản sáng), con trỏ BytwX-Cursor-Dark chuyển từ bộ Windows,
+#      icon Fluent-dark (giữ Fluent làm bản sáng), con trỏ Bibata-Modern-Ice (bibata-cursor-theme, GPL-3.0),
 #      font Inter/JetBrains Mono, gtk-4.0 symlink cho libadwaita, Qt theo GTK (gtk3)
 #   5) zram (zstd) + sysctl bộ nhớ (dirty_ratio=10, inotify, BBR+fq) + sysctl bảo mật
 #   6) Tối ưu SSD/log: fstrim.timer, journald 150 MB, EarlyOOM, power-profiles-daemon,
@@ -150,13 +150,16 @@ for p in zram-tools fonts-inter fonts-noto-color-emoji fonts-jetbrains-mono \
          language-pack-vi language-pack-gnome-vi fcitx5 fcitx5-unikey fcitx5-frontend-gtk3 \
          flameshot btop sassc clamav ufw apparmor timeshift earlyoom power-profiles-daemon \
   xfce4-clipman-plugin rofi tesseract-ocr tesseract-ocr-vie xclip qrencode xdotool wmctrl \
-  redshift libnotify-bin linux-firmware inxi lshw dmidecode usbutils gparted; do
+  redshift libnotify-bin linux-firmware inxi lshw dmidecode usbutils gparted \
+  bibata-cursor-theme cups printer-driver-all system-config-printer \
+  file-roller p7zip-full unrar gamemode mangohud simple-scan \
+  xfce4-taskmanager orca espeak-ng; do
   dpkg -s "$p" >/dev/null 2>&1 || CORE_MISSING="$CORE_MISSING $p"
 done
 if [ -n "$CORE_MISSING" ]; then
   die "thiếu gói lõi của BytwX 0.2:$CORE_MISSING — dừng build."
 fi
-log "Hậu kiểm gói lõi OK (zram, font, tiếng Việt, fcitx5, flameshot, btop, earlyoom, ppd, bảo mật, tiện ích UX)"
+log "Hậu kiểm gói lõi OK (zram, font, tiếng Việt, fcitx5, Bibata, máy in, nén, game, trợ năng, bảo mật, tiện ích UX)"
 
 # ==========================================================================
 # 3) Gói .deb tự build từ BytwX-Packages + apt-mark hold
@@ -177,10 +180,11 @@ if compgen -G "/tmp/custom-debs/*.deb" > /dev/null; then
            bytwx-doctor bytwx-restore bytwx-startup bytwx-profile bytwx-uninstaller \
            bytwx-thunar-actions bytwx-spotlight bytwx-spotlight-mode bytwx-ocr bytwx-boost \
            bytwx-focus bytwx-nightlight bytwx-dns bytwx-wifi-qr bytwx-privacy \
-           bytwx-notify-watch bytwx-shortcuts bytwx-analyze-disk bytwx-clipboard; do
+           bytwx-notify-watch bytwx-shortcuts bytwx-analyze-disk bytwx-clipboard \
+           bytwx-snap bytwx-widgets bytwx-exe-helper bytwx-record-screen; do
     command -v "$t" >/dev/null 2>&1 || die "Thiếu công cụ BytwX '$t' sau khi cài .deb custom — kiểm tra BytwX-Packages."
   done
-  log "Hậu kiểm công cụ BytwX OK (25 lệnh trong /usr/bin)"
+  log "Hậu kiểm công cụ BytwX OK (29 lệnh trong /usr/bin)"
 fi
 
 # ==========================================================================
@@ -190,7 +194,7 @@ THEME="BytwX-Fluent-Dark"
 THEME_LIGHT="BytwX-Fluent-Light"
 ICON_THEME="Fluent-dark"
 ICON_THEME_LIGHT="Fluent"
-CURSOR_THEME="BytwX-Cursor-Dark"
+CURSOR_THEME="Bibata-Modern-Ice"   # gói bibata-cursor-theme (GPL-3.0) — không dùng Concept 3 (giấy phép cấm phân phối lại)
 FONT="Inter 10"
 FONT_BOLD="Inter Bold 10"
 MONO_FONT="JetBrains Mono 10"
@@ -281,13 +285,30 @@ BYTWXCSS
 done
 log "  Bảng màu Fluent + CSS hiệu ứng (hover mượt + chỉ báo taskbar) đã thêm"
 
-# --- 4c) Con trỏ BytwX (chuyển từ bộ con trỏ Windows của Bytw, build.sh chép vào /usr/share/icons) ---
-if [ -f "/usr/share/icons/${CURSOR_THEME}/cursor.theme" ] && [ -d "/usr/share/icons/${CURSOR_THEME}/cursors" ]; then
-  log "  Con trỏ ${CURSOR_THEME} đã có"
+# --- 4c) Con trỏ Bibata-Modern-Ice (gói bibata-cursor-theme, giấy phép GPL-3.0) ---
+if [ -d "/usr/share/icons/${CURSOR_THEME}/cursors" ] \
+   && [ -n "$(find "/usr/share/icons/${CURSOR_THEME}/cursors" -maxdepth 1 -type f -print -quit 2>/dev/null)" ]; then
+  log "  Con trỏ ${CURSOR_THEME} đã có (cursors đầy đủ)"
 else
-  warn "Không có ${CURSOR_THEME} — fallback DMZ-White/Adwaita"
-  if [ -d /usr/share/icons/DMZ-White ]; then CURSOR_THEME="DMZ-White"; else CURSOR_THEME="Adwaita"; fi
+  if [ -d /usr/share/icons/Bibata-Modern-Classic/cursors ] \
+     && [ -n "$(find /usr/share/icons/Bibata-Modern-Classic/cursors -maxdepth 1 -type f -print -quit 2>/dev/null)" ]; then
+    CURSOR_THEME="Bibata-Modern-Classic"
+    warn "Không có Bibata-Modern-Ice — fallback Bibata-Modern-Classic"
+  else
+    die "Thiếu bộ con trỏ Bibata (bibata-cursor-theme chưa cài?) — dừng build."
+  fi
 fi
+# Gắn đủ tên con trỏ chuẩn (Xcursor) mà một số bản Bibata thiếu, để mọi toolkit hiển thị đồng nhất
+ALIAS_PAIRS="copy:copy alias:alias cell:copy context-menu:left_ptr vertical-text:xterm \
+zoom-in:zoom-in zoom-out:zoom-out dnd-copy:copy dnd-link:alias dnd-ask:question_arrow"
+for pair in $ALIAS_PAIRS; do
+  name="${pair%%:*}"; target="${pair#*:}"
+  if [ ! -e "/usr/share/icons/${CURSOR_THEME}/cursors/${name}" ] \
+     && [ -e "/usr/share/icons/${CURSOR_THEME}/cursors/${target}" ]; then
+    ln -sfn "${target}" "/usr/share/icons/${CURSOR_THEME}/cursors/${name}"
+  fi
+done
+log "  Con trỏ ${CURSOR_THEME}: đã chuẩn hoá alias (copy, alias, cell, context-menu, vertical-text, zoom…)"
 
 # --- 4d) Font: kiểm tra Inter / JetBrains Mono (có fallback rõ ràng) ---
 if command -v fc-list >/dev/null 2>&1 && ! fc-list 2>/dev/null | grep -qi 'Inter'; then
@@ -514,6 +535,16 @@ for unit in avahi-daemon cups-browsed ModemManager; do
   fi
 done
 
+# Tắt gửi báo cáo lỗi + quét virus thường trú (tiết kiệm RAM; ClamAV chỉ quét theo yêu cầu trong bytwx-security)
+for unit in whoopsie.service apport.service clamav-daemon.service clamav-daemon.socket \
+            clamav-freshclam.service clamav-freshclam.timer clamd.service; do
+  if systemctl list-unit-files "$unit" 2>/dev/null | awk 'NR>1 {print $1}' | grep -qx "$unit"; then
+    systemctl disable "$unit" >/dev/null 2>&1 || true
+    systemctl mask "$unit" >/dev/null 2>&1 || true
+    log "Đã tắt + khoá dịch vụ '$unit' (bật lại: systemctl unmask $unit)"
+  fi
+done
+
 # AppArmor: bật sẵn (Ubuntu/Mint thường đã bật; đây là lớp bảo vệ bổ sung cho bytwx-security)
 if [ -f /lib/systemd/system/apparmor.service ] || [ -f /usr/lib/systemd/system/apparmor.service ]; then
   systemctl enable apparmor.service >/dev/null 2>&1 || true
@@ -526,8 +557,12 @@ fi
 if command -v ufw >/dev/null 2>&1; then
   ufw default deny incoming >/dev/null 2>&1 || true
   ufw default allow outgoing >/dev/null 2>&1 || true
+  # Cổng LocalSend (gửi tệp với điện thoại trong Wi-Fi nội bộ) — mở sẵn cả TCP + UDP
+  ufw allow 53317/tcp >/dev/null 2>&1 || true
+  ufw allow 53317/udp >/dev/null 2>&1 || true
   if ufw --force enable >/dev/null 2>&1; then
     log "UFW đã bật mặc định (deny incoming, allow outgoing)"
+    log "Đã mở cổng 53317 TCP/UDP cho LocalSend trong tường lửa"
   else
     warn "ufw --force enable lỗi trong chroot — ghi ENABLED=yes vào /etc/ufw/ufw.conf"
   fi
@@ -895,7 +930,7 @@ fi
 # 9) Icon cache + desktop database
 # ==========================================================================
 for icon_dir in /usr/share/icons/hicolor /usr/share/icons/Fluent-dark /usr/share/icons/Fluent \
-                /usr/share/icons/BytwX-Cursor-Dark /usr/share/icons/BytwX-Cursor-Light; do
+                /usr/share/icons/Bibata-Modern-Ice /usr/share/icons/Bibata-Modern-Classic; do
   if [ -d "$icon_dir" ] && command -v gtk-update-icon-cache >/dev/null 2>&1; then
     gtk-update-icon-cache -f -t "$icon_dir" >/dev/null 2>&1 \
       && log "Đã dựng lại icon cache: $icon_dir" \
@@ -904,6 +939,41 @@ for icon_dir in /usr/share/icons/hicolor /usr/share/icons/Fluent-dark /usr/share
 done
 if command -v update-desktop-database >/dev/null 2>&1; then
   update-desktop-database -q /usr/share/applications >/dev/null 2>&1 || true
+fi
+
+# Ứng dụng mặc định cho tệp Windows (.exe): trợ lý bytwx-exe-helper (chỉ áp dụng khi gói đã cài)
+if [ -x /usr/bin/bytwx-exe-helper ]; then
+  MA=/etc/xdg/mimeapps.list
+  touch "$MA"
+  [ -f "$MA.bytwx-original" ] || cp "$MA" "$MA.bytwx-original" 2>/dev/null || true
+  python3 - "$MA" <<'PYEOF'
+import io, sys
+path = sys.argv[1]
+want = {
+    "application/x-ms-dos-executable": "bytwx-exe-helper.desktop",
+    "application/x-msdownload": "bytwx-exe-helper.desktop",
+    "application/vnd.microsoft.portable-executable": "bytwx-exe-helper.desktop",
+}
+lines = io.open(path, encoding="utf-8", errors="replace").read().splitlines()
+out = []
+for ln in lines:
+    if ln.strip().startswith("["):
+        out.append(ln)
+        continue
+    if ln.strip() == "[Default Applications]":
+        continue
+    if "=" in ln and ln.split("=", 1)[0].strip() in want:
+        continue
+    out.append(ln)
+if not any(l.strip() == "[Default Applications]" for l in out):
+    out.append("[Default Applications]")
+idx = next(i for i, l in enumerate(out) if l.strip() == "[Default Applications]") + 1
+for k, v in want.items():
+    out.insert(idx, "%s=%s" % (k, v))
+    idx += 1
+io.open(path, "w", encoding="utf-8", newline="\n").write("\n".join(out) + "\n")
+PYEOF
+  log "Đã đặt bytwx-exe-helper làm ứng dụng mặc định cho tệp .exe (/etc/xdg/mimeapps.list)"
 fi
 
 # ==========================================================================

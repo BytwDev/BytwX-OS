@@ -362,10 +362,13 @@ clone_theme_src https://github.com/vinceliuice/Fluent-icon-theme.git  "$WORK/flu
 # github.com/google/fonts (ofl/bevietnampro) và cài vào /usr/share/fonts — thiếu là DỪNG BUILD.
 FONT_DIR="$ROOTFS/usr/share/fonts/truetype/be-vietnam-pro"
 FONT_BASE="https://raw.githubusercontent.com/google/fonts/main/ofl/bevietnampro"
-$SUDO mkdir -p "$FONT_DIR"
+FONT_TMP="$WORK/fonts-be-vietnam-pro"
+# Tải về $WORK do user sở hữu (rootfs giữ quyền gốc từ squashfs — ghi thẳng vào đó
+# bằng user thường sẽ 'Permission denied', đã gặp trên build thật), kiểm tra rồi mới $SUDO cp.
+rm -rf "$FONT_TMP" && mkdir -p "$FONT_TMP"
 for f in BeVietnamPro-Regular.ttf BeVietnamPro-Italic.ttf BeVietnamPro-Bold.ttf \
          BeVietnamPro-BoldItalic.ttf BeVietnamPro-Medium.ttf BeVietnamPro-SemiBold.ttf; do
-  dest="$FONT_DIR/$f"
+  dest="$FONT_TMP/$f"
   if ! wget -q --timeout=60 --tries=3 -O "$dest" "$FONT_BASE/$f"; then
     rm -f "$dest"
     die "Không tải được font Be Vietnam Pro ($f) từ google/fonts — dừng build (font là bộ nhận diện BytwX)."
@@ -376,6 +379,8 @@ for f in BeVietnamPro-Regular.ttf BeVietnamPro-Italic.ttf BeVietnamPro-Bold.ttf 
     rm -f "$dest"
     die "File font $f không phải TTF hợp lệ — dừng build."
   fi
+  $SUDO mkdir -p "$FONT_DIR"
+  $SUDO cp -f "$dest" "$FONT_DIR/$f"
   log "  font: $f ($(stat -c %s "$dest") bytes, sha256 $(sha256sum "$dest" | cut -d' ' -f1))"
 done
 log "Đã cài font Be Vietnam Pro (6 file) vào /usr/share/fonts/truetype/be-vietnam-pro"

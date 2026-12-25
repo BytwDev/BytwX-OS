@@ -4,7 +4,7 @@
 
 [desktop]
 # BytwX-Desktop — workflow checkout đúng commit này (không dùng main trôi nổi)
-commit = fe003d23442759414f0914ed65bee26c38ba84ca
+commit = af3e06accffbf80ba4e010808569c09f361e86c5
 
 [fluent-gtk-theme]
 repo = https://github.com/vinceliuice/Fluent-gtk-theme.git

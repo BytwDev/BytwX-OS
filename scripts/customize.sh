@@ -306,7 +306,9 @@ ICON_THEME="Win11"          # bộ icon màu bản sáng (Win11-icon-theme, GPL-
 ICON_THEME_DARK="Win11-dark" # bản tối để bytwx-layout dark dùng
 ICON_FALLBACK="Fluent"       # dự phòng khi thiếu Win11 (Fluent-icon-theme, GPL-3.0)
 ICON_FALLBACK_DARK="Fluent-dark"
-CURSOR_THEME="Bibata-Modern-Ice"   # từ mint-cursor-themes (GPL-3.0) — không dùng Concept 3 (giấy phép cấm phân phối lại)
+# Con trỏ mặc định: BytwX-White (bộ chuột TRẮNG riêng của BytwX — BytwX-Desktop/icons/,
+# chuyển từ mẫu .cur/.ani do Bytw cung cấp). Fallback: BytwX-Black / Bibata (mint-cursor-themes).
+CURSOR_THEME="BytwX-White"
 FONT="Be Vietnam Pro 10"
 FONT_BOLD="Be Vietnam Pro Bold 10"
 MONO_FONT="JetBrains Mono 10"
@@ -417,18 +419,21 @@ BYTWXCSS
 done
 log "  Bảng màu Fluent + CSS hiệu ứng (hover mượt + chỉ báo taskbar) đã thêm"
 
-# --- 4c) Con trỏ Bibata-Modern-Ice (gói mint-cursor-themes có sẵn trong ISO, giấy phép GPL-3.0) ---
+# --- 4c) Con trỏ: BytwX-White mặc định; thiếu thì fallback BytwX-Black / Bibata ---
 if [ -d "/usr/share/icons/${CURSOR_THEME}/cursors" ] \
    && [ -n "$(find "/usr/share/icons/${CURSOR_THEME}/cursors" -maxdepth 1 -type f -print -quit 2>/dev/null)" ]; then
   log "  Con trỏ ${CURSOR_THEME} đã có (cursors đầy đủ)"
 else
-  if [ -d /usr/share/icons/Bibata-Modern-Classic/cursors ] \
-     && [ -n "$(find /usr/share/icons/Bibata-Modern-Classic/cursors -maxdepth 1 -type f -print -quit 2>/dev/null)" ]; then
-    CURSOR_THEME="Bibata-Modern-Classic"
-    warn "Không có Bibata-Modern-Ice — fallback Bibata-Modern-Classic"
-  else
-    die "Thiếu bộ con trỏ Bibata (mint-cursor-themes bị gỡ khỏi rootfs?) — dừng build."
-  fi
+  for fb in BytwX-Black Bibata-Modern-Ice Bibata-Modern-Classic; do
+    if [ -d "/usr/share/icons/$fb/cursors" ] \
+       && [ -n "$(find "/usr/share/icons/$fb/cursors" -maxdepth 1 -type f -print -quit 2>/dev/null)" ]; then
+      CURSOR_THEME="$fb"
+      warn "Không có BytwX-White — fallback con trỏ: $fb"
+      break
+    fi
+  done
+  [ -d "/usr/share/icons/${CURSOR_THEME}/cursors" ] \
+    || die "Thiếu bộ con trỏ (BytwX-White / Bibata) — kiểm tra BytwX-Desktop/icons/ — dừng build."
 fi
 # Gắn đủ tên con trỏ chuẩn (Xcursor) mà một số bản Bibata thiếu, để mọi toolkit hiển thị đồng nhất
 ALIAS_PAIRS="copy:copy alias:alias cell:copy context-menu:left_ptr vertical-text:xterm \
@@ -481,9 +486,14 @@ if command -v fc-list >/dev/null 2>&1 && ! fc-list 2>/dev/null | grep -qi 'JetBr
   MONO_FONT="DejaVu Sans Mono 10"; TERM_FONT="DejaVu Sans Mono 11"
 fi
 
-# Con trỏ mặc định cho X11 (mọi toolkit đọc /usr/share/icons/default/index.theme)
+# Con trỏ mặc định cho X11 (mọi toolkit đọc /usr/share/icons/default/index.theme).
+# Chuỗi Inherits có DỰ PHÒNG: thiếu tên con trỏ nào ở theme chính (vd zoom-in/out
+# mà BytwX-White chưa có) sẽ rơi xuống Bibata thay vì hiện con trỏ mặc định xấu.
 mkdir -p /usr/share/icons/default
-printf '[Icon Theme]\nInherits=%s\n' "$CURSOR_THEME" > /usr/share/icons/default/index.theme
+CURSOR_INHERITS="$CURSOR_THEME"
+[ "$CURSOR_THEME" != "Bibata-Modern-Ice" ] && [ -d /usr/share/icons/Bibata-Modern-Ice/cursors ] \
+  && CURSOR_INHERITS="$CURSOR_THEME,Bibata-Modern-Ice"
+printf '[Icon Theme]\nInherits=%s\n' "$CURSOR_INHERITS" > /usr/share/icons/default/index.theme
 # Bản sao cho root + /etc/skel + mọi home hiện có (XFCE đọc ~/.icons/default trước)
 for d in /root/.icons/default /etc/skel/.icons/default; do
   mkdir -p "$d"
@@ -511,6 +521,7 @@ for cfg in /etc/skel/.config /home/*/.config; do
       -e "s/BytwX-Cursor-Dark/${CURSOR_THEME}/g" \
       -e "s/BytwX-Cursor-Light/${CURSOR_THEME}/g" \
       -e "s/Bibata-Modern-Ice/${CURSOR_THEME}/g" \
+      -e "s/BytwX-White/${CURSOR_THEME}/g" \
       -e "s/Inter Bold 10/${FONT_BOLD}/g" \
       -e "s/Be Vietnam Pro Bold 10/${FONT_BOLD}/g" \
       -e "s/\"Be Vietnam Pro 10\"/\"${FONT}\"/g" \

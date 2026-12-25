@@ -4,6 +4,12 @@
 workflow_dispatch có upload) PHẢI có file `releases/v<phiên-bản>.md`. Workflow
 `Build BytwX ISO` đọc file này làm **nội dung Release**; thiếu ⇒ **DỪNG trước khi publish**.
 
+**Tag bất biến:** build theo tag bắt buộc tag == `v${OS_VERSION}` (config/os.env) và
+Release đã tồn tại ⇒ **CI DỪNG** (không ghi đè asset — đồng bộ chính sách với
+BytwX-Packages). Muốn sửa lỗi: tăng `OS_VERSION`, viết `releases/v<ver>.md`, đẩy tag mới.
+Mỗi Release kèm `build-manifest.json` ghi nguồn build (commit OS/Desktop, Release
+Packages, commit theme/icon, SHA256 font + ISO gốc) để tái lập.
+
 ## Định dạng bắt buộc
 
 ```markdown

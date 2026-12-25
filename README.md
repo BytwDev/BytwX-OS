@@ -32,12 +32,24 @@ Cần ISO gốc Mint 27 XFCE (URL + SHA256 trong `config/os.env`) và dung lư�
 | Theme GTK Fluent (`BytwX-Fluent-Light` mặc định / `BytwX-Fluent-Dark`) | `vinceliuice/Fluent-gtk-theme` | GPL-3.0 |
 | Icon màu mặc định `Win11` / `Win11-dark` (bản sáng/tối) | `yeyushengfan258/Win11-icon-theme` | GPL-3.0 |
 | Icon dự phòng `Fluent` / `Fluent-dark` | `vinceliuice/Fluent-icon-theme` | GPL-3.0 |
-| Con trỏ `Bibata-Modern-Ice` | gói APT `bibata-cursor-theme` | GPL-3.0 |
+| Con trỏ `BytwX-White` (mặc định) / `BytwX-Black` | mẫu `.cur/.ani` do Bytw cung cấp, chuyển bằng `BytwX-Desktop/scripts/convert-cursors.py` | mẫu riêng của BytwX |
+| Con trỏ dự phòng `Bibata-Modern-Ice` | có sẵn trong gói `mint-cursor-themes` của ISO Mint 27 (KHÔNG cài `bibata-cursor-theme` — xung đột file) | GPL-3.0 |
 | Font `Be Vietnam Pro` / `JetBrains Mono` | Google Fonts (OFL) | OFL-1.1 |
 
 Logo thương hiệu BytwX là **1 logo duy nhất (6 thanh lục giác)** với 2 bản: đen cho Light Mode,
 trắng cho Dark Mode (`BytwX-Desktop/branding/logo/`). Icon app của BytwX trỏ tới icon chuẩn
 có sẵn trong bộ Win11/Fluent (đã kiểm chứng tên), không tự vẽ SVG.
+
+## Tái lập build (provenance)
+
+- `config/sources.lock` **ghim nguồn**: commit `BytwX-Desktop`, commit 3 repo theme/icon
+  (Fluent-gtk / Win11-icon / Fluent-icon) và Release `BytwX-Packages` chứa `.deb`.
+- Workflow: checkout Desktop **đúng commit ghim**; `build.sh` clone theme/icon
+  `--depth 1` rồi checkout đúng SHA — lệch là **DỪNG BUILD**.
+- Mỗi build xuất **`build-manifest.json`** (commit OS/Desktop, Release Packages,
+  SHA256SUMS, commit theme/icon, SHA256 font + ISO gốc, mức nén) — kèm Release/Artifact.
+- **Tag `v*` đã phát hành là bất biến**: workflow chặn tag ≠ `v${OS_VERSION}` và
+  **không ghi đè Release tồn tại** (muốn sửa lỗi → bump phiên bản + tag mới).
 
 ## Quy tắc
 

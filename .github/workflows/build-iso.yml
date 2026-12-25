@@ -103,8 +103,9 @@ jobs:
         id: sources-lock
         run: |
           set -euo pipefail
-          lock_get() { sed -n "/^\\[$2\\]/,/^\\[/p" config/sources.lock \
-            | grep "^$3 = " | head -n1 | cut -d= -f2- | sed 's/^ //; s/ $//'; }
+          # $1 = section, $2 = key; '|| true' chống pipefail khi grep không khớp
+          lock_get() { { sed -n "/^\\[$1\\]/,/^\\[/p" config/sources.lock \
+            | grep "^$2 = " | head -n1 | cut -d= -f2- | sed 's/^ //; s/ $//'; } || true; }
           DC="$(lock_get desktop commit)"
           FG="$(lock_get fluent-gtk-theme commit)"
           WI="$(lock_get win11-icon-theme commit)"

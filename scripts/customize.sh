@@ -409,9 +409,9 @@ for pair in "Fluent-Dark:/etc/xdg/bytwx/bytwx-palette.css" "Fluent-Light:/etc/xd
 button { transition: all 120ms ease-out; }
 switch, checkbutton, notebook tab { transition: all 120ms ease-out; }
 combobox button, entry { transition: all 120ms ease-out; }
-/* Thanh chỉ báo cửa sổ đang mở trên taskbar kiểu Win 11 */
+/* Thanh chỉ báo cửa sổ đang mở trên taskbar kiểu Win 11 — #68C9FF (r/xfce tham số thật) */
 .xfce4-panel button:checked, .tasklist button:checked {
-  box-shadow: inset 0 -2px 0 #60cdff;
+  box-shadow: inset 0 -2px 0 #68C9FF;
 }
 /* --- BytwX-effects-css (end) --- */
 BYTWXCSS

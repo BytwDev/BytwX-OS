@@ -110,6 +110,107 @@ if [ -d /usr/share/applications ]; then
   log "Đã rebrand menu .desktop còn chữ 'Linux Mint'"
 fi
 
+# Thay slideshow trình cài đặt (ubiquity-slideshow) bằng bộ BytwX: nền SÁNG, logo
+# lục giác đen, nội dung tiếng Việt ngắn gọn — xóa sạch slide gốc của Mint
+# ("Chào mừng bạn đến với Linux Mint", logo lm xanh). Một trang duy nhất tự xoay,
+# không phụ thuộc engine l10n của slideshow.
+SLIDE_DIR=/usr/share/ubiquity-slideshow/slides
+if [ -d "$(dirname "$SLIDE_DIR")" ]; then
+  rm -rf "$SLIDE_DIR"
+  mkdir -p "$SLIDE_DIR"
+  cp -f /usr/share/backgrounds/bytwx/bytwx-logo-256.png "$SLIDE_DIR/logo.png" 2>/dev/null \
+    || cp -f /usr/share/backgrounds/bytwx/bytwx-logo-white-256.png "$SLIDE_DIR/logo.png" 2>/dev/null || true
+  cat > "$SLIDE_DIR/index.html" <<'EOF'
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Chào mừng đến với BytwX</title>
+<style>
+  html, body { margin: 0; height: 100%; font-family: 'Be Vietnam Pro', 'Noto Sans', sans-serif;
+               background: #f3f3f3; color: #1b1b1b; }
+  #stage { position: relative; width: 100%; height: 100%; overflow: hidden; }
+  .slide { position: absolute; inset: 0; display: none; flex-direction: column;
+           align-items: center; justify-content: center; text-align: center; padding: 24px 48px; }
+  .slide.on { display: flex; }
+  .slide img.logo { width: 128px; height: 128px; margin-bottom: 18px; }
+  h1 { font-size: 30px; margin: 0 0 10px; }
+  h2 { font-size: 24px; margin: 0 0 12px; color: #0067c0; }
+  p  { font-size: 16px; line-height: 1.55; margin: 6px 0; max-width: 560px; color: #3a3a3a; }
+  ul { text-align: left; max-width: 520px; font-size: 15px; line-height: 1.6; color: #3a3a3a; }
+  .dots { position: absolute; bottom: 16px; left: 0; right: 0; text-align: center; }
+  .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%;
+         background: #c9c9c9; margin: 0 4px; }
+  .dot.on { background: #0067c0; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <div class="slide on">
+    <img class="logo" src="logo.png" alt="BytwX">
+    <h1>Chào mừng đến với BytwX 0.2.1</h1>
+    <p>Hệ điều hành nhẹ mượt cho máy phổ thông — giao diện Fluent quen thuộc,
+       tối ưu RAM cho máy 8 GB, mọi thứ hoạt động ngay sau khi cài.</p>
+  </div>
+  <div class="slide">
+    <h2>Giao diện Windows 11 trên nền Linux</h2>
+    <p>Thanh tác vụ giữa màn hình, menu Start dạng lưới, hiệu ứng mượt hoặc kính mờ.</p>
+    <p>Sáng ↔ Tối đổi trong <b>Cài đặt BytwX › Cá nhân hoá</b> — áp dụng cho toàn hệ thống.</p>
+  </div>
+  <div class="slide">
+    <h2>Công cụ BytwX có sẵn</h2>
+    <ul>
+      <li><b>Cài đặt BytwX</b> — trung tâm cài đặt toàn bộ hệ thống.</li>
+      <li><b>BytwX Security</b> — quét virus, tường lửa, điểm an toàn.</li>
+      <li><b>BytwX Update</b> — cập nhật hợp nhất một chạm.</li>
+      <li><b>BytwX Restore</b> — khôi phục hệ thống từ mốc Timeshift.</li>
+    </ul>
+  </div>
+  <div class="slide">
+    <h2>Nhẹ RAM, nhanh và an toàn</h2>
+    <p>Zram nén RAM, tối ưu SSD, tường lửa UFW + AppArmor bật sẵn,
+       bộ gõ tiếng Việt fcitx5-unikey và giờ Hà Nội sẵn sàng.</p>
+    <p><b>Chọn ngôn ngữ và bấm “Cài đặt” để bắt đầu.</b></p>
+  </div>
+  <div class="dots">
+    <span class="dot on"></span><span class="dot"></span><span class="dot"></span><span class="dot"></span>
+  </div>
+</div>
+<script>
+  var slides = document.querySelectorAll('.slide'), dots = document.querySelectorAll('.dot'), i = 0;
+  setInterval(function () {
+    slides[i].classList.remove('on'); dots[i].classList.remove('on');
+    i = (i + 1) % slides.length;
+    slides[i].classList.add('on'); dots[i].classList.add('on');
+  }, 8000);
+</script>
+</body>
+</html>
+EOF
+  log "Đã thay slideshow trình cài đặt bằng bộ BytwX (tiếng Việt, nền sáng, logo đen)"
+else
+  log "Không thấy ubiquity-slideshow — bỏ qua thay slide"
+fi
+
+# Việt hóa các chuỗi còn tiếng Anh trong trình cài đặt (vd "Copying files..."):
+# sửa trực tiếp bản dịch .mo khi có công cụ gettext (msgunfmt/msgfmt).
+if command -v msgunfmt >/dev/null 2>&1 && command -v msgfmt >/dev/null 2>&1; then
+  for mo in /usr/share/locale-langpack/vi/LC_MESSAGES/ubiquity.mo \
+            /usr/share/locale/vi/LC_MESSAGES/ubiquity.mo; do
+    [ -f "$mo" ] || continue
+    tmpd="$(mktemp -d)"
+    if msgunfmt "$mo" -o "$tmpd/u.po" 2>/dev/null && grep -q 'msgid "Copying files' "$tmpd/u.po"; then
+      sed -i '/^msgid "Copying files/{n;s/^msgstr \".*\"/msgstr \"Đang sao chép các tệp...\"/;}' "$tmpd/u.po"
+      if msgfmt "$tmpd/u.po" -o "$mo" 2>/dev/null; then
+        log "Đã Việt hóa chuỗi sao chép tệp trong trình cài đặt ($(basename "$mo"))"
+      fi
+    fi
+    rm -rf "$tmpd"
+  done
+else
+  log "Thiếu msgunfmt/msgfmt — bỏ qua Việt hóa .mo của trình cài đặt"
+fi
+
 # ==========================================================================
 # 2) Gói APT
 # ==========================================================================
@@ -331,7 +432,16 @@ else
 fi
 # Gắn đủ tên con trỏ chuẩn (Xcursor) mà một số bản Bibata thiếu, để mọi toolkit hiển thị đồng nhất
 ALIAS_PAIRS="copy:copy alias:alias cell:copy context-menu:left_ptr vertical-text:xterm \
-zoom-in:zoom-in zoom-out:zoom-out dnd-copy:copy dnd-link:alias dnd-ask:question_arrow"
+zoom-in:zoom-in zoom-out:zoom-out dnd-copy:copy dnd-link:alias dnd-ask:question_arrow \
+bottom_right_corner:bd_double_arrow bottom_left_corner:fd_double_arrow \
+top_left_corner:bd_double_arrow top_right_corner:fd_double_arrow \
+right_side:h_double_arrow left_side:h_double_arrow \
+bottom_side:v_double_arrow top_side:v_double_arrow \
+nwse-resize:bd_double_arrow nesw-resize:fd_double_arrow \
+ew-resize:h_double_arrow ns-resize:v_double_arrow \
+sb_h_double_arrow:h_double_arrow sb_v_double_arrow:v_double_arrow \
+col-resize:h_double_arrow row-resize:v_double_arrow \
+fleur:move grab:hand2 grabbing:closedhand"
 for pair in $ALIAS_PAIRS; do
   name="${pair%%:*}"; target="${pair#*:}"
   if [ ! -e "/usr/share/icons/${CURSOR_THEME}/cursors/${name}" ] \
@@ -413,6 +523,22 @@ for cfg in /etc/skel/.config /home/*/.config; do
   fi
 done
 
+# Chốt chặn font/con trỏ ở cấp HỆ THỐNG: gói Mint (mintdesktop…) có thể chứa
+# /etc/xdg/xfce4/xfconf/xfce-perchannel-xml/xsettings.xml với Noto Sans / con trỏ khác —
+# bản user trong skel luôn thắng, nhưng ghi đè luôn bản hệ thống để KHÔNG có cấu hình cũ
+# sót lại (font quay về Noto Sans, monospace về DejaVu, icon về Fluent-dark).
+SYS_XFCONF=/etc/xdg/xfce4/xfconf/xfce-perchannel-xml
+SKEL_XFCONF=/etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml
+if [ -f "$SKEL_XFCONF/xsettings.xml" ]; then
+  mkdir -p "$SYS_XFCONF"
+  cp -f "$SKEL_XFCONF/xsettings.xml" "$SYS_XFCONF/xsettings.xml"
+  log "Đã ghi đè xsettings.xml cấp hệ thống (font Be Vietnam Pro + JetBrains Mono + icon + con trỏ BytwX)"
+fi
+if [ -f "$SKEL_XFCONF/xfwm4.xml" ]; then
+  mkdir -p "$SYS_XFCONF"
+  cp -f "$SKEL_XFCONF/xfwm4.xml" "$SYS_XFCONF/xfwm4.xml"
+fi
+
 # GTK4 / libadwaita: symlink assets + gtk.css + gtk-dark.css vào ~/.config/gtk-4.0
 # (không dùng cờ -l của install.sh vì lệnh đó chỉ ghi vào HOME lúc build)
 GTK4_SRC="/usr/share/themes/${THEME}/gtk-4.0"
@@ -436,6 +562,40 @@ else
   warn "Không thấy $GTK4_SRC — bỏ qua symlink GTK4"
 fi
 
+# --- 4f) Thư mục người dùng chuẩn tiếng Việt (Thunar + hộp thoại lưu/mở tệp) ---
+# Viết thẳng user-dirs.dirs (đường dẫn tiếng Việt) + user-dirs.locale=vi_VN cho
+# /etc/skel và mọi home hiện có — tránh các bản dịch lỗi kiểu "Công"/"Ảnh động"
+# khi xdg-user-dirs-update tự chạy theo locale khác. Tạo luôn thư mục thật.
+write_user_dirs() {
+  local home="$1" owner="${2:-}"
+  [ -d "$home" ] || return 0
+  mkdir -p "$home/.config"
+  cat > "$home/.config/user-dirs.dirs" <<'EOF'
+# BytwX — thư mục người dùng chuẩn tiếng Việt (xdg-user-dirs)
+XDG_DESKTOP_DIR="$HOME/Desktop"
+XDG_DOWNLOAD_DIR="$HOME/Tải về"
+XDG_TEMPLATES_DIR="$HOME/Mẫu"
+XDG_PUBLICSHARE_DIR="$HOME/Chia sẻ"
+XDG_DOCUMENTS_DIR="$HOME/Tài liệu"
+XDG_MUSIC_DIR="$HOME/Nhạc"
+XDG_PICTURES_DIR="$HOME/Ảnh"
+XDG_VIDEOS_DIR="$HOME/Video"
+EOF
+  printf 'vi_VN\n' > "$home/.config/user-dirs.locale"
+  for d in Desktop "Tải về" "Mẫu" "Chia sẻ" "Tài liệu" "Nhạc" "Ảnh" "Video"; do
+    mkdir -p "$home/$d"
+  done
+  [ -n "$owner" ] && chown -R "$owner" "$home/.config" "$home/Desktop" \
+    "$home/Tải về" "$home/Mẫu" "$home/Chia sẻ" "$home/Tài liệu" \
+    "$home/Nhạc" "$home/Ảnh" "$home/Video" 2>/dev/null || true
+}
+write_user_dirs /etc/skel
+for h in /home/*; do
+  [ -d "$h" ] || continue
+  write_user_dirs "$h" "$(stat -c '%u:%g' "$h")"
+done
+log "Đã chuẩn hóa thư mục người dùng tiếng Việt (Desktop, Tải về, Tài liệu, Ảnh, Video, Nhạc, Chia sẻ, Mẫu)"
+
 # LightDM slick-greeter: đồng bộ theme/icon/cursor/font kiểu UPSERT —
 # khóa có hoạt động thì thay; khóa thiếu/bị comment thì bỏ comment/thêm ở cuối
 # (sed s/^key=/ chỉ khớp dòng hoạt động nên khóa bị comment sẽ bị bỏ qua — lỗi thầm lặng).
@@ -451,9 +611,11 @@ updates = {
     "font-name": font,
 }
 lines = io.open(path, encoding="utf-8", errors="replace").read().splitlines()
-out, seen = [], set()
+out, seen, has_section = [], set(), False
 for ln in lines:
     s = ln.strip()
+    if s.startswith("[") and s.endswith("]"):
+        has_section = True
     commented = s.startswith("#")
     body = s.lstrip("#").strip() if commented else s
     key = body.split("=", 1)[0].strip() if "=" in body else None
@@ -465,9 +627,12 @@ for ln in lines:
             out.append("%s=%s" % (key, updates[key]))
         continue                            # khóa trùng -> bỏ
     out.append(ln)
-for k, v in updates.items():
-    if k not in seen:
-        out.append("%s=%s" % (k, v))
+missing = [k for k in updates if k not in seen]
+if missing and not has_section:
+    out.append("")                          # file không có section nào -> mở [Greeter] trước khi ghi khóa
+    out.append("[Greeter]")
+for k in missing:
+    out.append("%s=%s" % (k, updates[k]))
 io.open(path, "w", encoding="utf-8", newline="\n").write("\n".join(out) + "\n")
 PYGREETER
   log "slick-greeter.conf: upsert theme/icon/cursor/font + màu nền sáng (theme=${THEME}, icon=${ICON_THEME})"
@@ -602,15 +767,19 @@ fi
 
 # Tắt dịch vụ RÕ RÀNG thừa trên máy bàn phổ thông; KHÔNG đụng NetworkManager,
 # pipewire/pulseaudio, dbus, lightdm, bluetooth (bluetooth tắt/bật trong bytwx-center).
-for unit in avahi-daemon cups-browsed ModemManager; do
+# avahi-daemon + cups-browsed GIỮ NGUYÊN: tìm máy in/máy quét qua mạng LAN (mDNS/Bonjour)
+# phụ thuộc chúng — tắt là "Gần máy in" không thấy máy in mạng nữa.
+# ModemManager tắt: chỉ dùng cho USB 3G/4G/LTE — máy bàn phổ thông không có, tiết kiệm RAM.
+for unit in ModemManager; do
   if [ -f "/lib/systemd/system/${unit}.service" ] || [ -f "/usr/lib/systemd/system/${unit}.service" ] \
      || [ -f "/etc/systemd/system/${unit}.service" ]; then
     systemctl disable "${unit}.service" >/dev/null 2>&1 || true
-    log "Đã tắt dịch vụ nền '$unit' (có thể bật lại trong bytwx-center → Dịch vụ)"
+    log "Đã tắt dịch vụ nền '$unit' (USB 3G/4G — có thể bật lại trong bytwx-center → Dịch vụ)"
   else
     log "Không thấy '$unit' — bỏ qua"
   fi
 done
+log "Giữ nguyên avahi-daemon + cups-browsed (tìm máy in mạng LAN)"
 
 # Tắt gửi báo cáo lỗi + quét virus thường trú (tiết kiệm RAM; ClamAV chỉ quét theo yêu cầu trong bytwx-security)
 for unit in whoopsie.service apport.service clamav-daemon.service clamav-daemon.socket \

@@ -102,6 +102,18 @@ jobs:
           sudo docker image prune -af >/dev/null 2>&1 || true
           df -h /
 
+      - name: Kiểm tra tag khớp OS_VERSION (chặn phát hành nhầm phiên bản)
+        # Build theo tag: nguồn của tag đó phải có OS_VERSION trùng tag, nếu không
+        # workflow sẽ build source cũ/mới lệch nhưng upload vào Release theo os.env.
+        if: ${{ github.event_name == 'push' }}
+        run: |
+          set -euo pipefail
+          source config/os.env
+          if [ "${GITHUB_REF_NAME:-}" != "v${OS_VERSION}" ]; then
+            echo "::error::Tag ${GITHUB_REF_NAME:-} ≠ v${OS_VERSION} (config/os.env) — sửa os.env hoặc dùng tag đúng."
+            exit 1
+          fi
+
       - name: Build ISO (remaster từ Mint 27 XFCE)
         env:
           DESKTOP_DIR: ${{ github.workspace }}/desktop
@@ -142,11 +154,11 @@ jobs:
           [ -s work/out/CUSTOM-DEBS-SHA256SUMS ] || { echo "::error::Thiếu work/out/CUSTOM-DEBS-SHA256SUMS — ISO không chứa gói BytwX."; exit 1; }
           [ -s release-notes.md ] || { echo "::error::Thiếu release-notes.md — không phát hành Release rỗng."; exit 1; }
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" work/out/*.part-* work/out/SHA256SUMS work/out/GHEP-ISO.txt work/out/CUSTOM-DEBS-SHA256SUMS --clobber
+            gh release upload "$TAG" work/out/*.part-* work/out/SHA256SUMS work/out/GHEP-ISO.txt work/out/CUSTOM-DEBS-SHA256SUMS work/out/build-manifest.json --clobber
             gh release edit "$TAG" --notes-file release-notes.md
           else
             gh release create "$TAG" \
-              work/out/*.part-* work/out/SHA256SUMS work/out/GHEP-ISO.txt work/out/CUSTOM-DEBS-SHA256SUMS \
+              work/out/*.part-* work/out/SHA256SUMS work/out/GHEP-ISO.txt work/out/CUSTOM-DEBS-SHA256SUMS work/out/build-manifest.json \
               --title "BytwX ${OS_VERSION}" \
               --notes-file release-notes.md
           fi

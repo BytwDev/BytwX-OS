@@ -576,6 +576,51 @@ BytwX ${OS_VERSION} — hướng dẫn ghép file ISO đã chia nhỏ
 EOF
 )
 
+# ---------- 14b. build-manifest.json — tái lập build (provenance) ----------
+# Ghi lại ĐẦU VÀO chính xác của lần build: commit OS/Desktop, Release Packages,
+# commit theme/icon, SHA256 font + ISO gốc. Nhờ đó biết ISO này tạo từ source nào
+# và có thể so sánh/tái tạo lại. Mọi trường đều có fallback "unknown" (không gãy build).
+os_commit()  { git -C "$REPO_ROOT" rev-parse HEAD 2>/dev/null || echo unknown; }
+desktop_commit() { [ -n "${DESKTOP_DIR:-}" ] && git -C "$DESKTOP_DIR" rev-parse HEAD 2>/dev/null || echo unknown; }
+src_commit() { git -C "$1" rev-parse HEAD 2>/dev/null || echo unknown; }
+PKG_TAG="$(cat "$WORK/custom-debs/RELEASE-TAG" 2>/dev/null || echo unknown)"
+PKG_SUMS_SHA="unknown"
+for f in "$WORK/custom-debs"/SHA256SUMS.*; do
+  [ -f "$f" ] && PKG_SUMS_SHA="$(sha256sum "$f" | awk '{print $1}')" && break
+done
+FONT_SHA="$(sha256sum "$ROOTFS/usr/share/fonts/truetype/be-vietnam-pro/"*.ttf 2>/dev/null | awk '{print "    " $1 " " $2 "\\n"}' | tr -d '\n' || echo "")"
+cat > "$OUT/build-manifest.json" <<EOF
+{
+  "os": { "version": "${OS_VERSION}", "commit": "$(os_commit)" },
+  "desktop": { "commit": "$(desktop_commit)" },
+  "packages": {
+    "release": "${PKG_TAG}",
+    "sha256sums_sha256": "${PKG_SUMS_SHA}"
+  },
+  "base": {
+    "distribution": "Linux Mint 27 \"Adrien\" XFCE",
+    "iso_url": "${BASE_ISO_URL}",
+    "sha256": "${ACTUAL}"
+  },
+  "sources": {
+    "fluent-gtk-theme": "$(src_commit "$WORK/fluent-gtk-src")",
+    "win11-icon-theme": "$(src_commit "$WORK/win11-icon-src")",
+    "fluent-icon-theme": "$(src_commit "$WORK/fluent-icon-src")"
+  },
+  "font": {
+    "family": "Be Vietnam Pro",
+    "source": "https://raw.githubusercontent.com/google/fonts/main/ofl/bevietnampro",
+    "files_sha256": "${FONT_SHA//\"/}"
+  },
+  "build": {
+    "squashfs_compression": "zstd",
+    "compression_level": "${LEVEL}",
+    "built_at_utc": "$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+  }
+}
+EOF
+log "Đã tạo build-manifest.json (commit OS/Desktop, Release Packages, theme/icon/font, base ISO)"
+
 # ---------- 15. Tổng kết ----------
 log "HOÀN TẤT — sản phẩm trong $OUT:"
 ls -lh "$OUT"

@@ -59,6 +59,8 @@ for repo in $REPOS; do
     || die "$repo: không gọi được GitHub API hoặc phản hồi không hợp lệ ($API) — kiểm tra mạng/rate-limit (đặt GITHUB_TOKEN để tăng hạn mức)."
 
   RELEASE_TAG="$(echo "$JSON" | jq -r '.tag_name // "?"')"
+  # Ghi lại tag Release đã dùng — build.sh đọc để ghi build-manifest.json (tái lập build)
+  printf '%s\n' "$RELEASE_TAG" > "$DEST/RELEASE-TAG"
   SUMS_URL="$(echo "$JSON" | jq -r '.assets[]? | select(.name == "SHA256SUMS") | .browser_download_url' | head -n 1)"
   # Mỗi dòng: <tên file thật>\t<url tải>  — tên file lấy từ asset .name (không bị URL-encode)
   DEB_LINES="$(echo "$JSON" | jq -r '.assets[]? | select(.name | endswith(".deb")) | [.name, .browser_download_url] | @tsv')"

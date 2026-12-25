@@ -20,7 +20,7 @@ commit = c8a244f571ef8fb47812bdc9dbce76546cedce69
 
 [packages]
 # Release BytwX-Packages chứa .deb được đóng vào ISO (rỗng = dùng releases/latest)
-release = v0.9.3
+release = v0.9.4
 
 [font-be-vietnam-pro]
 # Font tải theo từng file từ google/fonts (OFL); SHA256 từng file ghi vào build-manifest.json

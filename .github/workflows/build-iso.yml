@@ -89,16 +89,6 @@ jobs:
       - name: Lấy mã nguồn
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
 
-      - name: Lấy giao diện từ BytwX-Desktop (ghim theo config/sources.lock)
-        # Không cần checkout BytwX-Tools/Packages: mã nguồn công cụ đi vào ISO qua
-        # gói .deb tải từ Releases (fetch-custom-debs.sh), không vào trực tiếp.
-        # Checkout ĐÚNG commit đã ghim trong sources.lock — không dùng main trôi nổi.
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
-        with:
-          repository: BytwDev/BytwX-Desktop
-          path: desktop
-          ref: ${{ steps.sources-lock.outputs.desktop_commit }}
-
       - name: Đọc sources.lock (nguồn ghim cho build tái lập)
         id: sources-lock
         run: |
@@ -118,6 +108,16 @@ jobs:
           echo "fluent_icon=$FI"       >> "$GITHUB_OUTPUT"
           echo "packages_release=$PR"  >> "$GITHUB_OUTPUT"
           echo "Sources locked: desktop=$DC fluent-gtk=$FG win11-icon=$WI fluent-icon=$FI packages=${PR:-latest}"
+
+      - name: Lấy giao diện từ BytwX-Desktop (ghim theo config/sources.lock)
+        # Không cần checkout BytwX-Tools/Packages: mã nguồn công cụ đi vào ISO qua
+        # gói .deb tải từ Releases (fetch-custom-debs.sh), không vào trực tiếp.
+        # Checkout ĐÚNG commit đã ghim — BƯỚC ĐỌC LOCK PHẢI ĐỨNG TRƯỚC (audit v2).
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+        with:
+          repository: BytwDev/BytwX-Desktop
+          path: desktop
+          ref: ${{ steps.sources-lock.outputs.desktop_commit }}
 
       - name: Dọn dung lượng runner (lấy ~40 GB trống)
         # Trên runner mặc định chỉ trống ~15-25 GB, không đủ cho ISO 3 GB + rootfs ~11 GB.

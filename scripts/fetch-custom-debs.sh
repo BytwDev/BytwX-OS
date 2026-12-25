@@ -43,7 +43,13 @@ if [ -n "${GITHUB_TOKEN:-}" ]; then
   log "Dùng GITHUB_TOKEN cho API GitHub (tăng giới hạn rate-limit)."
 fi
 for repo in $REPOS; do
-  API="https://api.github.com/repos/${repo}/releases/latest"
+  # PACKAGES_RELEASE (từ config/sources.lock) ghim đúng Release — rỗng = releases/latest.
+  if [ -n "${PACKAGES_RELEASE:-}" ]; then
+    API="https://api.github.com/repos/${repo}/releases/tags/${PACKAGES_RELEASE}"
+    log "Ghim Release: $PACKAGES_RELEASE (theo sources.lock)"
+  else
+    API="https://api.github.com/repos/${repo}/releases/latest"
+  fi
   # wget thoát khác 0 khi HTTP 404 NHƯNG vẫn trả body JSON — bắt cả hai trường hợp:
   # 404 (chưa có Release) xử lý theo ALLOW_MISSING_DEBS; lỗi khác mới là lỗi mạng/API.
   JSON="$(wget -q --timeout=30 --tries=3 "${HTTP_ARGS[@]}" -O - "$API" 2>/dev/null || true)"

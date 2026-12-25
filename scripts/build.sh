@@ -313,9 +313,10 @@ fi
 # Nghiêm ngặt: mọi repo trong CUSTOM_DEB_REPOS phải có Release kèm .deb + SHA256SUMS,
 # và mọi .deb phải khớp checksum — sai/thiếu => DỪNG BUILD. Chỉ build thử nền mới đặt
 # ALLOW_MISSING_DEBS=1 (workflow_dispatch có input tương ứng, mặc định tắt).
+# PACKAGES_RELEASE (từ config/sources.lock qua workflow) ghim đúng Release — rỗng = latest.
 CUSTOM_DEBS="$WORK/custom-debs"
 if [ -f scripts/fetch-custom-debs.sh ]; then
-  bash scripts/fetch-custom-debs.sh "$CUSTOM_DEBS" \
+  PACKAGES_RELEASE="${PACKAGES_RELEASE:-}" bash scripts/fetch-custom-debs.sh "$CUSTOM_DEBS" \
     || die "Tích hợp gói .deb custom thất bại — dừng build để không phát hành ISO thiếu ứng dụng BytwX."
 fi
 if ! compgen -G "$CUSTOM_DEBS/*.deb" > /dev/null; then
@@ -337,21 +338,36 @@ fi
 #   /tmp/fluent-icon  -> Fluent (sáng) + Fluent-dark (bộ dự phòng)
 # KHÔNG fallback im lặng: thiếu mã nguồn theme => DỪNG BUILD (ISO BytwX phải có đúng giao diện Fluent).
 clone_theme_src() {
-  local url="$1" dest="$2" name="$3"
+  # $1 url · $2 dest · $3 name · $4 pin (SHA — trống = mặc định nhánh, KHÔNG khuyến khích)
+  local url="$1" dest="$2" name="$3" pin="${4:-}"
   rm -rf "$dest"
   command -v git >/dev/null 2>&1 || die "Thiếu git — không tải được $name."
-  if git clone --depth 1 "$url" "$dest" > "$WORK/${name}-clone.log" 2>&1; then
-    $SUDO rm -rf "$ROOTFS/tmp/$name"
-    $SUDO cp -a "$dest" "$ROOTFS/tmp/$name"
-    log "Đã nạp mã nguồn $name vào /tmp/$name"
+  if [ -n "$pin" ]; then
+    # Clone + checkout ĐÚNG commit đã ghim trong config/sources.lock (tái lập build):
+    if git clone --no-checkout "$url" "$dest" > "$WORK/${name}-clone.log" 2>&1 \
+       && git -C "$dest" fetch --depth 1 origin "$pin" >> "$WORK/${name}-clone.log" 2>&1 \
+       && git -C "$dest" checkout --detach FETCH_HEAD >> "$WORK/${name}-clone.log" 2>&1; then
+      local got; got="$(git -C "$dest" rev-parse HEAD)"
+      [ "$got" = "$pin" ] || { tail -n 10 "$WORK/${name}-clone.log"; die "$name: HEAD ($got) ≠ commit ghim ($pin) — dừng build."; }
+      log "Đã nạp $name @ ${pin:0:12} (ghim sources.lock)"
+    else
+      tail -n 10 "$WORK/${name}-clone.log" 2>/dev/null || true
+      die "Không tải được $name @ $pin ($url) — dừng build."
+    fi
   else
-    tail -n 10 "$WORK/${name}-clone.log" 2>/dev/null || true
-    die "Không tải được $name ($url) — dừng build để ISO không bị mất giao diện Fluent."
+    if git clone --depth 1 "$url" "$dest" > "$WORK/${name}-clone.log" 2>&1; then
+      log "Đã nạp $name (KHÔNG ghim — nên điền commit vào config/sources.lock)"
+    else
+      tail -n 10 "$WORK/${name}-clone.log" 2>/dev/null || true
+      die "Không tải được $name ($url) — dừng build để ISO không bị mất giao diện Fluent."
+    fi
   fi
+  $SUDO rm -rf "$ROOTFS/tmp/$name"
+  $SUDO cp -a "$dest" "$ROOTFS/tmp/$name"
 }
-clone_theme_src https://github.com/vinceliuice/Fluent-gtk-theme.git   "$WORK/fluent-gtk-src"   fluent-gtk
-clone_theme_src https://github.com/yeyushengfan258/Win11-icon-theme.git "$WORK/win11-icon-src" win11-icon
-clone_theme_src https://github.com/vinceliuice/Fluent-icon-theme.git  "$WORK/fluent-icon-src"  fluent-icon
+clone_theme_src https://github.com/vinceliuice/Fluent-gtk-theme.git    "$WORK/fluent-gtk-src"   fluent-gtk   "${FLUENT_GTK_PIN:-}"
+clone_theme_src https://github.com/yeyushengfan258/Win11-icon-theme.git "$WORK/win11-icon-src"  win11-icon   "${WIN11_ICON_PIN:-}"
+clone_theme_src https://github.com/vinceliuice/Fluent-icon-theme.git   "$WORK/fluent-icon-src"  fluent-icon  "${FLUENT_ICON_PIN:-}"
 [ -f "$ROOTFS/tmp/fluent-gtk/install.sh" ]  || die "Thiếu /tmp/fluent-gtk/install.sh sau khi nạp mã nguồn."
 [ -f "$ROOTFS/tmp/win11-icon/install.sh" ] || die "Thiếu /tmp/win11-icon/install.sh sau khi nạp mã nguồn."
 [ -f "$ROOTFS/tmp/fluent-icon/install.sh" ] || die "Thiếu /tmp/fluent-icon/install.sh sau khi nạp mã nguồn."

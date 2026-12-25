@@ -1,0 +1,27 @@
+# config/sources.lock — KHÓA NGUỒN cho build tái lập (đọc bởi build-iso.yml + build.sh).
+# Mỗi lần nâng nguồn (theme/icon/font/Desktop) phải cập nhật file này + ghi vào Release Notes.
+# build.sh sẽ checkout ĐÚNG commit đã ghim; lệch thì DỪNG BUILD — không bao giờ clone "nhánh main mới nhất".
+
+[desktop]
+# BytwX-Desktop — workflow checkout đúng commit này (không dùng main trôi nổi)
+commit = fe003d23442759414f0914ed65bee26c38ba84ca
+
+[fluent-gtk-theme]
+repo = https://github.com/vinceliuice/Fluent-gtk-theme.git
+commit = 7a49a464b0188c340101c52965c18190b1c694cf
+
+[win11-icon-theme]
+repo = https://github.com/yeyushengfan258/Win11-icon-theme.git
+commit = a5b460a407da143b32f19a503d7fcebb3edf2371
+
+[fluent-icon-theme]
+repo = https://github.com/vinceliuice/Fluent-icon-theme.git
+commit = c8a244f571ef8fb47812bdc9dbce76546cedce69
+
+[packages]
+# Release BytwX-Packages chứa .deb được đóng vào ISO (rỗng = dùng releases/latest)
+release = v0.9.3
+
+[font-be-vietnam-pro]
+# Font tải theo từng file từ google/fonts (OFL); SHA256 từng file ghi vào build-manifest.json
+source = https://raw.githubusercontent.com/google/fonts/main/ofl/bevietnampro

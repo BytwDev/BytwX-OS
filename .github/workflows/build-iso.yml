@@ -18,8 +18,10 @@ on:
   push:
     tags: ["v*"]   # vd: đẩy tag v0.1 để build + phát hành bản 0.1
 
+# Quyền theo nguyên tắc ít đặc quyền: mặc định CHỈ đọc; riêng job build-iso cần ghi
+# để tạo Release (Bytw phải bật "Read and write permissions" trong Settings → Actions).
 permissions:
-  contents: write   # bắt buộc để tạo Release (Bytw phải bật "Read and write permissions" trong Settings → Actions → General)
+  contents: read
 
 concurrency:
   group: build-iso
@@ -81,17 +83,40 @@ jobs:
     needs: [lint, security]
     runs-on: ubuntu-latest
     timeout-minutes: 180
+    permissions:
+      contents: write   # riêng job này cần ghi để tạo Release
     steps:
       - name: Lấy mã nguồn
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
 
-      - name: Lấy giao diện từ BytwX-Desktop
+      - name: Lấy giao diện từ BytwX-Desktop (ghim theo config/sources.lock)
         # Không cần checkout BytwX-Tools/Packages: mã nguồn công cụ đi vào ISO qua
         # gói .deb tải từ Releases (fetch-custom-debs.sh), không vào trực tiếp.
+        # Checkout ĐÚNG commit đã ghim trong sources.lock — không dùng main trôi nổi.
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
         with:
           repository: BytwDev/BytwX-Desktop
           path: desktop
+          ref: ${{ steps.sources-lock.outputs.desktop_commit }}
+
+      - name: Đọc sources.lock (nguồn ghim cho build tái lập)
+        id: sources-lock
+        run: |
+          set -euo pipefail
+          lock_get() { sed -n "/^\\[$2\\]/,/^\\[/p" config/sources.lock \
+            | grep "^$3 = " | head -n1 | cut -d= -f2- | sed 's/^ //; s/ $//'; }
+          DC="$(lock_get desktop commit)"
+          FG="$(lock_get fluent-gtk-theme commit)"
+          WI="$(lock_get win11-icon-theme commit)"
+          FI="$(lock_get fluent-icon-theme commit)"
+          PR="$(lock_get packages release)"
+          [ -n "$DC" ] || { echo "::error::Thiếu desktop.commit trong config/sources.lock"; exit 1; }
+          echo "desktop_commit=$DC"   >> "$GITHUB_OUTPUT"
+          echo "fluent_gtk=$FG"       >> "$GITHUB_OUTPUT"
+          echo "win11_icon=$WI"       >> "$GITHUB_OUTPUT"
+          echo "fluent_icon=$FI"       >> "$GITHUB_OUTPUT"
+          echo "packages_release=$PR"  >> "$GITHUB_OUTPUT"
+          echo "Sources locked: desktop=$DC fluent-gtk=$FG win11-icon=$WI fluent-icon=$FI packages=${PR:-latest}"
 
       - name: Dọn dung lượng runner (lấy ~40 GB trống)
         # Trên runner mặc định chỉ trống ~15-25 GB, không đủ cho ISO 3 GB + rootfs ~11 GB.
@@ -118,6 +143,10 @@ jobs:
         env:
           DESKTOP_DIR: ${{ github.workspace }}/desktop
           ALLOW_MISSING_DEBS: ${{ inputs.allow_missing_debs && '1' || '0' }}
+          FLUENT_GTK_PIN: ${{ steps.sources-lock.outputs.fluent_gtk }}
+          WIN11_ICON_PIN: ${{ steps.sources-lock.outputs.win11_icon }}
+          FLUENT_ICON_PIN: ${{ steps.sources-lock.outputs.fluent_icon }}
+          PACKAGES_RELEASE: ${{ steps.sources-lock.outputs.packages_release }}
         run: bash scripts/build.sh
 
       - name: Kiểm tra sản phẩm
@@ -154,14 +183,15 @@ jobs:
           [ -s work/out/CUSTOM-DEBS-SHA256SUMS ] || { echo "::error::Thiếu work/out/CUSTOM-DEBS-SHA256SUMS — ISO không chứa gói BytwX."; exit 1; }
           [ -s release-notes.md ] || { echo "::error::Thiếu release-notes.md — không phát hành Release rỗng."; exit 1; }
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" work/out/*.part-* work/out/SHA256SUMS work/out/GHEP-ISO.txt work/out/CUSTOM-DEBS-SHA256SUMS work/out/build-manifest.json --clobber
-            gh release edit "$TAG" --notes-file release-notes.md
-          else
-            gh release create "$TAG" \
-              work/out/*.part-* work/out/SHA256SUMS work/out/GHEP-ISO.txt work/out/CUSTOM-DEBS-SHA256SUMS work/out/build-manifest.json \
-              --title "BytwX ${OS_VERSION}" \
-              --notes-file release-notes.md
+            # Tag đã phát hành là BẤT BIẾN — KHÔNG clobber (đồng bộ chính sách với BytwX-Packages):
+            # ghi đè asset phá tính tái lập và có thể gây downgrade cho người đã tải bản cũ.
+            echo "::error::Release $TAG đã tồn tại — tag đã phát hành là bất biến. Hãy tăng OS_VERSION, tạo releases/v<ver>.md rồi đẩy tag mới."
+            exit 1
           fi
+          gh release create "$TAG" \
+            work/out/*.part-* work/out/SHA256SUMS work/out/GHEP-ISO.txt work/out/CUSTOM-DEBS-SHA256SUMS work/out/build-manifest.json \
+            --title "BytwX ${OS_VERSION}" \
+            --notes-file release-notes.md
 
       - name: Lưu ISO (chia nhỏ) + checksum làm Artifact (khi không đẩy Release)
         if: ${{ github.event_name == 'workflow_dispatch' && !inputs.upload_release }}
@@ -174,3 +204,4 @@ jobs:
             work/out/SHA256SUMS
             work/out/GHEP-ISO.txt
             work/out/CUSTOM-DEBS-SHA256SUMS
+            work/out/build-manifest.json

@@ -574,39 +574,58 @@ else
   warn "Không thấy $GTK4_SRC — bỏ qua symlink GTK4"
 fi
 
-# --- 4f) Thư mục người dùng chuẩn tiếng Việt (Thunar + hộp thoại lưu/mở tệp) ---
-# Viết thẳng user-dirs.dirs (đường dẫn tiếng Việt) + user-dirs.locale=vi_VN cho
-# /etc/skel và mọi home hiện có — tránh các bản dịch lỗi kiểu "Công"/"Ảnh động"
-# khi xdg-user-dirs-update tự chạy theo locale khác. Tạo luôn thư mục thật.
+# --- 4f) Thư mục người dùng chuẩn (Thunar + hộp thoại lưu/mở tệp) ---
+# Dùng TÊN TIẾNG ANH ASCII (Desktop, Downloads, Documents…) theo quyết định test
+# runtime v0.2.5: bản dịch tiếng Việt của xdg-user-dirs trên ISO bị lỗi encoding
+# ("Mả°«u", "Nhá°¡c") và lẫn tiếng Anh. Tên ASCII an toàn với mọi app + CLI.
+# Đồng thời MASK autostart user-dirs-update-gtk để đổi ngôn ngữ KHÔNG tự đổi tên
+# thư mục (né luôn toàn bộ lớp bug encoding/đổi-tên).
 write_user_dirs() {
   local home="$1" owner="${2:-}"
   [ -d "$home" ] || return 0
   mkdir -p "$home/.config"
   cat > "$home/.config/user-dirs.dirs" <<'EOF'
-# BytwX — thư mục người dùng chuẩn tiếng Việt (xdg-user-dirs)
+# BytwX — thư mục người dùng chuẩn tiếng Anh ASCII (xdg-user-dirs)
 XDG_DESKTOP_DIR="$HOME/Desktop"
-XDG_DOWNLOAD_DIR="$HOME/Tải về"
-XDG_TEMPLATES_DIR="$HOME/Mẫu"
-XDG_PUBLICSHARE_DIR="$HOME/Chia sẻ"
-XDG_DOCUMENTS_DIR="$HOME/Tài liệu"
-XDG_MUSIC_DIR="$HOME/Nhạc"
-XDG_PICTURES_DIR="$HOME/Ảnh"
-XDG_VIDEOS_DIR="$HOME/Video"
+XDG_DOWNLOAD_DIR="$HOME/Downloads"
+XDG_TEMPLATES_DIR="$HOME/Templates"
+XDG_PUBLICSHARE_DIR="$HOME/Public"
+XDG_DOCUMENTS_DIR="$HOME/Documents"
+XDG_MUSIC_DIR="$HOME/Music"
+XDG_PICTURES_DIR="$HOME/Pictures"
+XDG_VIDEOS_DIR="$HOME/Videos"
 EOF
-  printf 'vi_VN\n' > "$home/.config/user-dirs.locale"
-  for d in Desktop "Tải về" "Mẫu" "Chia sẻ" "Tài liệu" "Nhạc" "Ảnh" "Video"; do
+  printf 'en_US\n' > "$home/.config/user-dirs.locale"
+  for d in Desktop Downloads Templates Public Documents Music Pictures Videos; do
     mkdir -p "$home/$d"
   done
+  # Thư mục tiếng Việt cũ (nếu có từ rootfs gốc) — chuyển thành symlink trỏ sang tên mới
+  for pair in "Tải về:Downloads" "Mẫu:Templates" "Chia sẻ:Public" "Tài liệu:Documents" \
+              "Nhạc:Music" "Ảnh:Pictures" "Video:Videos"; do
+    old="${pair%%:*}"; new="${pair#*:}"
+    if [ -d "$home/$old" ] && [ ! -L "$home/$old" ]; then
+      (shopt -s nullglob dotglob; f=("$home/$old"/*); [ ${#f[@]} -eq 0 ] \
+        && rmdir "$home/$old" 2>/dev/null \
+        || { cp -a "$home/$old"/. "$home/$new/" 2>/dev/null; rm -rf "$home/$old"; }) \
+        && ln -sfn "$new" "$home/$old" || true
+    fi
+  done
   [ -n "$owner" ] && chown -R "$owner" "$home/.config" "$home/Desktop" \
-    "$home/Tải về" "$home/Mẫu" "$home/Chia sẻ" "$home/Tài liệu" \
-    "$home/Nhạc" "$home/Ảnh" "$home/Video" 2>/dev/null || true
+    "$home/Downloads" "$home/Templates" "$home/Public" "$home/Documents" \
+    "$home/Music" "$home/Pictures" "$home/Videos" 2>/dev/null || true
 }
 write_user_dirs /etc/skel
 for h in /home/*; do
   [ -d "$h" ] || continue
   write_user_dirs "$h" "$(stat -c '%u:%g' "$h")"
 done
-log "Đã chuẩn hóa thư mục người dùng tiếng Việt (Desktop, Tải về, Tài liệu, Ảnh, Video, Nhạc, Chia sẻ, Mẫu)"
+# Mask autostart đổi-tên thư mục theo ngôn ngữ: giữ tên ASCII ổn định vĩnh viễn
+AS=/etc/xdg/autostart/user-dirs-update-gtk.desktop
+if [ -f "$AS" ]; then
+  printf '[Desktop Entry]\nType=Application\nHidden=true\nName=user-dirs-update-gtk (masked by BytwX)\n\n' > /etc/xdg/autostart/user-dirs-update-gtk.desktop
+  log "  Đã mask user-dirs-update-gtk (thư mục người dùng giữ tên English ASCII)"
+fi
+log "Đã chuẩn hóa thư mục người dùng English ASCII (Desktop, Downloads, Documents, Pictures, Videos, Music, Public, Templates)"
 
 # LightDM slick-greeter: đồng bộ theme/icon/cursor/font kiểu UPSERT —
 # khóa có hoạt động thì thay; khóa thiếu/bị comment thì bỏ comment/thêm ở cuối

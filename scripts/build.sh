@@ -99,21 +99,28 @@ xorriso -osirrox on -indev "$BASE_ISO" -extract / "$ISO_DIR" > "$WORK/extract.lo
 # CHỈ sửa các dòng TIÊU ĐỀ menu (menuentry/submenu/menu label/menu title/label).
 # KHÔNG đụng dòng tìm volume label (`search --label ...`) hay tham số kernel (`append ...`)
 # vì volume label của ISO vẫn giữ nguyên của Mint (đổi label dễ làm gãy boot).
+# Runtime v0.2.5: bộ lọc địa chỉ dòng (menuentry/label…) trượt nhãn của Mint —
+# giờ thay TOÀN CỤC trong file cfg (các cụm này chỉ là chữ brand, không đụng cú pháp),
+# cụm dài trước cụm ngắn để không sót phần đuôi (vd "Linux Mint 27 Xfce 64-bit").
 brand_boot_cfg() {
-  local f="$1"
+  local f="$1" changed
   $SUDO chmod u+w "$f" 2>/dev/null || true
-  $SUDO sed -i -E \
-    -e '/^[[:space:]]*(menuentry|submenu|menu[[:space:]]+label|menu[[:space:]]+title|MENU[[:space:]]+LABEL|MENU[[:space:]]+TITLE|label|LABEL)[[:space:]]/ s/Linux Mint 27 "Adrien"/BytwX '"${OS_VERSION}"'/g' \
-    -e '/^[[:space:]]*(menuentry|submenu|menu[[:space:]]+label|menu[[:space:]]+title|MENU[[:space:]]+LABEL|MENU[[:space:]]+TITLE|label|LABEL)[[:space:]]/ s/Linux Mint 27/BytwX '"${OS_VERSION}"'/g' \
-    -e '/^[[:space:]]*(menuentry|submenu|menu[[:space:]]+label|menu[[:space:]]+title|MENU[[:space:]]+LABEL|MENU[[:space:]]+TITLE|label|LABEL)[[:space:]]/ s/Start Linux Mint/Start BytwX '"${OS_VERSION}"'/g' \
-    -e '/^[[:space:]]*(menuentry|submenu|menu[[:space:]]+label|menu[[:space:]]+title|MENU[[:space:]]+LABEL|MENU[[:space:]]+TITLE|label|LABEL)[[:space:]]/ s/Welcome to Linux Mint/Welcome to BytwX/g' \
-    "$f" 2>/dev/null || true
+  changed=$($SUDO sed -i -E \
+    -e 's/Welcome to Linux Mint 27 Xfce 64-bit/Welcome to BytwX '"${OS_VERSION}"' Xfce 64-bit/g' \
+    -e 's/Start Linux Mint 27 Xfce/Start BytwX '"${OS_VERSION}"' Xfce/g' \
+    -e 's/Linux Mint 27 "Adrien"/BytwX '"${OS_VERSION}"'/g' \
+    -e 's/Linux Mint 27 Xfce/BytwX '"${OS_VERSION}"' Xfce/g' \
+    -e 's/Linux Mint 27/BytwX '"${OS_VERSION}"'/g' \
+    -e 's/Start Linux Mint/Start BytwX '"${OS_VERSION}"'/g' \
+    -e 's/Welcome to Linux Mint/Welcome to BytwX/g' \
+    "$f" 2>/dev/null && echo ok || echo fail)
+  [ "$changed" = "ok" ] || warn "Không sửa được chữ brand trong $f (quyền đọc/ghi?)"
 }
 BOOT_BRANDED=0
 while IFS= read -r -d '' f; do
   brand_boot_cfg "$f"
   BOOT_BRANDED=$((BOOT_BRANDED + 1))
-done < <(find "$ISO_DIR" -type f \( -name 'grub.cfg' -o -name 'isolinux.cfg' -o -name 'txt.cfg' -o -name 'menu.cfg' \) -print0 2>/dev/null)
+done < <(find "$ISO_DIR" -type f \( -name 'grub.cfg' -o -name 'isolinux.cfg' -o -name 'txt.cfg' -o -name 'menu.cfg' -o -name 'stdmenu.cfg' -o -name 'prompt.cfg' \) -print0 2>/dev/null)
 log "Đã đổi tiêu đề menu boot thành 'Start BytwX ${OS_VERSION}...' trong ${BOOT_BRANDED} file cấu hình GRUB/ISOLINUX"
 
 # 4b-2) Ảnh nền menu boot: nền tối + logo BytwX trắng (ISOLINUX vesamenu 640x480 + GRUB theme 800x600)

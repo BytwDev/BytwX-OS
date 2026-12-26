@@ -12,6 +12,7 @@ cd "$REPO_ROOT"
 
 log() { echo "[bytwx] $*"; }
 die() { echo "[bytwx][LỖI] $*" >&2; exit 1; }
+warn() { echo "[bytwx][CẢNH BÁO] $*" >&2; }
 
 # ---------- 0. Cấu hình ----------
 # shellcheck source=/dev/null

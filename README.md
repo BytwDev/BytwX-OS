@@ -20,7 +20,14 @@ BytwX-OS/
 ## Build thủ công
 
 ```bash
-DESKTOP_DIR=../BytwX-Desktop bash scripts/build.sh
+# Build release (nén 15, xóa ISO gốc sau build)
+BUILD_PROFILE=release DESKTOP_DIR=../BytwX-Desktop bash scripts/build.sh
+
+# Build thử nhanh (nén 8, giữ ISO cache)
+BUILD_PROFILE=dev DESKTOP_DIR=../BytwX-Desktop bash scripts/build.sh
+
+# Smoke test QEMU (boot UEFI/bios, kiểm tra LightDM)
+bash scripts/smoke-test.sh bytwx-0.2.5-xfce-amd64.iso uefi
 ```
 
 Cần ISO gốc Mint 27 XFCE (URL + SHA256 trong `config/os.env`) và dung lượng trống ≥ 25 GB. ISO > 2 GB được `split -b 1900M` kèm `SHA256SUMS` và `GHEP-ISO.txt`.
@@ -52,6 +59,8 @@ có sẵn trong bộ Win11/Fluent (đã kiểm chứng tên), không tự vẽ S
   **không ghi đè Release tồn tại** (muốn sửa lỗi → bump phiên bản + tag mới).
 
 ## Quy tắc
+
+- **Tag bất biến**: Release đã tồn tại khi đẩy lại tag ⇒ CI DỪNG (không clobber).
 
 - Đọc cấu hình từ `config/os.env`; không bịa URL/checksum.
 - Gói `.deb` BytwX sau khi cài luôn `apt-mark hold`.

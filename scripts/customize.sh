@@ -360,7 +360,7 @@ if ! bash /tmp/win11-icon/install.sh -d /usr/share/icons -t default > /tmp/win11
 fi
 [ -d /usr/share/icons/Win11 ] && [ -d /usr/share/icons/Win11-dark ] \
   || { tail -n 25 /tmp/win11-icon-install.log || true; die "Không thấy /usr/share/icons/Win11 (hoặc Win11-dark) sau khi cài."; }
-log "  Icon mặc định: Win11 (sáng) + Win11-dark (tối) — kèm Fluent làm dự phòng"
+log "  Icon: BytwX overlay (app badge bytwx-*) + Win11 (nền sáng) / Win11-dark (tối) + Fluent dự phòng"
 # An toàn: nếu vì lý do nào đó bộ Win11 không dùng được, quay về Fluent và cảnh báo rõ
 if [ ! -f /usr/share/icons/Win11/index.theme ] || [ ! -f /usr/share/icons/Win11-dark/index.theme ]; then
   warn "Bộ icon Win11 thiếu index.theme — dùng Fluent làm mặc định."
@@ -516,6 +516,7 @@ for cfg in /etc/skel/.config /home/*/.config; do
       -e "s/BytwX-Fluent-Light/${THEME}/g" \
       -e "s/Graphite-Dark/${THEME}/g" \
       -e "s/Win11/${ICON_THEME}/g" \
+      -e 's/"BytwX"/"${ICON_THEME}"/g' \
       -e "s/Fluent-dark/${ICON_THEME}/g" \
       -e "s/Papirus-Dark/${ICON_THEME}/g" \
       -e "s/BytwX-Cursor-Dark/${CURSOR_THEME}/g" \
@@ -1214,7 +1215,8 @@ fi
 # ==========================================================================
 # 9) Icon cache + desktop database
 # ==========================================================================
-for icon_dir in /usr/share/icons/hicolor /usr/share/icons/Win11 /usr/share/icons/Win11-dark \
+for icon_dir in /usr/share/icons/hicolor /usr/share/icons/BytwX /usr/share/icons/BytwX-dark \
+                /usr/share/icons/Win11 /usr/share/icons/Win11-dark \
                 /usr/share/icons/Fluent-dark /usr/share/icons/Fluent \
                 /usr/share/icons/Bibata-Modern-Ice /usr/share/icons/Bibata-Modern-Classic; do
   if [ -d "$icon_dir" ] && command -v gtk-update-icon-cache >/dev/null 2>&1; then

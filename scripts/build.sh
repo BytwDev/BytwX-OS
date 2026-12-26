@@ -503,6 +503,13 @@ if [ -s "$WORK/fs.manifest.new" ]; then
   log "Manifest: $(wc -l < "$WORK/fs.manifest.new") gói trong rootfs mới"
 fi
 
+# SBOM (Software Bill of Materials): danh sách gói + phiên bản ra OUT — kèm Release
+# để đối chiếu provenance với build-manifest.json (audit: SBOM là 1 trụ của 'build đáng tin').
+if [ -s "$WORK/fs.manifest.new" ]; then
+  cp -f "$WORK/fs.manifest.new" "$OUT/SBOM-packages.txt"
+  log "Đã xuất SBOM-packages.txt ($(wc -l < "$WORK/fs.manifest.new") gói) vào OUT"
+fi
+
 # ---------- 10. Unmount chroot trước khi nén (BẮT BUỘC) ----------
 # Nếu không unmount /dev /proc /sys trước mksquashfs, nó sẽ duyệt cả cây
 # pseudo-filesystem này trong rootfs -> nén "vô hạn" / timeout.

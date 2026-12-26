@@ -190,7 +190,7 @@ jobs:
             exit 1
           fi
           gh release create "$TAG" \
-            work/out/*.part-* work/out/SHA256SUMS work/out/GHEP-ISO.txt work/out/CUSTOM-DEBS-SHA256SUMS work/out/build-manifest.json \
+            work/out/*.part-* work/out/SHA256SUMS work/out/GHEP-ISO.txt work/out/CUSTOM-DEBS-SHA256SUMS work/out/build-manifest.json work/out/SBOM-packages.txt \
             --title "BytwX ${OS_VERSION}" \
             --notes-file release-notes.md
 
@@ -206,3 +206,4 @@ jobs:
             work/out/GHEP-ISO.txt
             work/out/CUSTOM-DEBS-SHA256SUMS
             work/out/build-manifest.json
+            work/out/SBOM-packages.txt

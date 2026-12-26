@@ -534,7 +534,13 @@ log "Chroot đã unmount sạch — sẵn sàng nén squashfs"
 
 # ---------- 11. Nén lại squashfs (zstd) ----------
 # SQUASHFS_COMP_LEVEL: 8 = build nhanh (dev, mặc định); 15 = nén mạnh cho bản release.
-LEVEL="${SQUASHFS_COMP_LEVEL:-8}"
+# BUILD_PROFILE: dev → nén nhanh (8), release → nén mạnh (15 hoặc giá trị os.env)
+if [ "${BUILD_PROFILE:-dev}" = "dev" ]; then
+  LEVEL=8
+  log "BUILD_PROFILE=dev — nén nhanh level 8"
+else
+  LEVEL="${SQUASHFS_COMP_LEVEL:-15}"
+fi
 log "mksquashfs (zstd, level $LEVEL) — mất khoảng 10-25 phút ..."
 # KHÔNG dùng -all-root: giữ nguyên UID/GID thật của /home/mint và các user hệ thống
 # (lightdm, clamav, lp, polkitd...) như ISO gốc — mọi thứ nén lại là root sẽ làm hỏng quyền.
@@ -577,7 +583,14 @@ FINAL_ISO="$OUT/${OS_ID}-${OS_VERSION}-xfce-amd64.iso"
 log "Đóng gói $FINAL_ISO ..."
 xorriso -as mkisofs "${BOOT_OPTS[@]}" -output "$FINAL_ISO" "$ISO_DIR" > "$WORK/xorriso.log" 2>&1 \
   || { tail -20 "$WORK/xorriso.log"; die "xorriso thất bại — xem work/xorriso.log"; }
-rm -f "$BASE_ISO"   # đã dùng xong, giải phóng ~3.1 GB
+# GIỮ LẠI Base ISO (audit: không xóa — lần build sau dùng cache, tiết kiệm ~4 phút tải lại).
+# Chỉ xóa khi BUILD_PROFILE=release để giải phóng dung lượng trước khi nén release.
+if [ "${BUILD_PROFILE:-dev}" = "release" ]; then
+  rm -f "$BASE_ISO"   # release: giải phóng dung lượng cho mksquashfs
+  log "Đã xóa Base ISO (profile=release)"
+else
+  log "Giữ Base ISO cho lần build sau (profile=dev — xóa bằng tay nếu cần dung lượng)"
+fi
 
 # ---------- 14. Chia nhỏ (giới hạn 2 GB/file của GitHub Releases) + checksum ----------
 log "Chia nhỏ ISO (1900 MB/phần) + tạo checksum ..."

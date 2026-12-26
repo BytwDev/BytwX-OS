@@ -15,7 +15,14 @@ die() { echo "[bytwx][LỖI] $*" >&2; exit 1; }
 
 # ---------- 0. Cấu hình ----------
 # shellcheck source=/dev/null
+# Lưu biến môi trường đã truyền VÀO TRƯỚC khi source os.env —
+# không cho file config ghi đè BUILD_PROFILE/SQUASHFS_COMP_LEVEL từ CI/env.
+_SAVED_BUILD_PROFILE="${BUILD_PROFILE:-}"
+_SAVED_COMP_LEVEL="${SQUASHFS_COMP_LEVEL:-}"
 source config/os.env
+# Khôi phục: env > file config
+[ -n "$_SAVED_BUILD_PROFILE" ] && BUILD_PROFILE="$_SAVED_BUILD_PROFILE"
+[ -n "$_SAVED_COMP_LEVEL" ] && SQUASHFS_COMP_LEVEL="$_SAVED_COMP_LEVEL"
 : "${OS_NAME:?Thiếu OS_NAME trong config/os.env}"
 : "${OS_ID:?Thiếu OS_ID trong config/os.env}"
 : "${OS_VERSION:?Thiếu OS_VERSION trong config/os.env}"
